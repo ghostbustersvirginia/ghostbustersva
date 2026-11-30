@@ -67,12 +67,7 @@ export interface DiscordLinkState {
  * "unlinked", which only the browser sets after an unlink.
  */
 export type DiscordLinkStatus =
-  | "linked"
-  | "unlinked"
-  | "cancelled"
-  | "expired"
-  | "unavailable"
-  | "error";
+  "linked" | "unlinked" | "cancelled" | "expired" | "unavailable" | "error";
 
 export type SessionState =
   | { state: "signed-out"; clientId: string | null }
