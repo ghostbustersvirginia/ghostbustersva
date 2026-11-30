@@ -107,7 +107,7 @@ link names the Apollo thread directly.
 - [x] Every linked member with a Yes or Maybe on an upcoming instance is in the Apollo
       thread.
 - [x] Each old bot thread has the "moved" notice and is archived.
-- [ ] Each Apollo thread has the bot's live RSVP summary.
+- [x] Each Apollo thread has the bot's live RSVP summary.
 - [ ] A second `--apply` without `--force` refuses to run.
 - [x] Unit tests cover finding links (message, thread, other servers, duplicates) and
       planning (grouping, RSVP rules, conflicting links, cancelled instances).
@@ -119,6 +119,12 @@ The first `--apply` (2026-11-30) moved all 11 series and added 4 members, but ev
 summary refresh failed: `memberEnv.siteOrigin()` read `import.meta.env.SITE`, which only
 exists under Astro/Vite. With that read made safe, `--apply --force` posts the summaries.
 The series are already linked by then, so the rerun doesn't post the moved notices again.
+
+The `--force` rerun posted 10 summaries. The 11th failed with `50021`: the bot had added a
+member to that Apollo thread, Discord logged that as a system message under the bot's
+name, and `findStarterMessageId` (PRD 014, R2.2) took it for the starter. Only default
+messages count now, and an edit refused with `50021` is treated like a deleted message
+(R2.4). A second `--force` rerun posted the last summary.
 
 Google auth for local scripts uses a Vercel OIDC token. If it has expired, run
 `vercel link` so it can be refreshed.
