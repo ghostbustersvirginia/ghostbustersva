@@ -1,16 +1,16 @@
 /**
  * Astro Content Collections configuration.
  *
- * Defines schemas for markdown-based content (events, gallery)
+ * Defines schemas for markdown-based content (events, gallery, screenshots)
  * and data-only content (settings, videos, and news).
  * See: https://docs.astro.build/en/guides/content-collections/
  */
-import { defineCollection, z } from "astro:content";
+import { defineCollection } from "astro:content";
+import { z } from "astro/zod";
 import { glob } from "astro/loaders";
 import { isApprovedInternalPath, isSafeHref, isSafeExternalUrl } from "./lib/links";
 
 const safeExternalUrl = z
-  .string()
   .url()
   .refine((value) => isSafeExternalUrl(value), "URLs must use http:// or https:// protocols.");
 
@@ -31,7 +31,7 @@ const safeHref = z
   );
 
 const events = defineCollection({
-  type: "content",
+  loader: glob({ pattern: "**/*.md", base: "src/content/events" }),
   schema: ({ image }) =>
     z.object({
       title: z.string(),
@@ -67,7 +67,7 @@ const events = defineCollection({
 });
 
 const gallery = defineCollection({
-  type: "content",
+  loader: glob({ pattern: "**/*.md", base: "src/content/gallery" }),
   schema: ({ image }) =>
     z.object({
       title: z.string(),
@@ -80,7 +80,7 @@ const gallery = defineCollection({
 });
 
 const screenshots = defineCollection({
-  type: "content",
+  loader: glob({ pattern: "**/*.md", base: "src/content/screenshots" }),
   schema: ({ image }) =>
     z.object({
       title: z.string(),
@@ -175,7 +175,7 @@ const news = defineCollection({
     title: z.string(),
     date: z.coerce.date(),
     location: z.string().optional(),
-    url: z.string().url(),
+    url: z.url(),
     source: z.string(),
     image: z.string().optional(),
     excerpt: z.string(),

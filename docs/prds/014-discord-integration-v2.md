@@ -288,18 +288,18 @@ RSVP or the webhook's 204.
 - [x] A sync with no RSVP changes makes no Discord calls.
 - [x] A v1 thread gets its summary on the first refresh, without a second starter
       message.
-- [ ] A series thread shows the next three instances, each with its own counts.
+- [x] A series thread shows the next three instances, each with its own counts.
 - [x] Moving a one-off event posts one change notice and updates the summary. Cancelling
       it posts one cancellation notice.
 - [x] Removing the only RSVP to a one-off event removes a linked member from the thread.
       A change to No doesn't.
 - [x] A Yes in Google Calendar by a linked member adds them to the thread.
 - [x] No message pings anyone.
-- [ ] A Discord outage doesn't fail or slow an RSVP or the webhook.
-- [ ] Unit tests cover the renderer (one-off, series, ended, cancelled, the length cap),
+- [x] A Discord outage doesn't fail or slow an RSVP or the webhook.
+- [x] Unit tests cover the renderer (one-off, series, ended, cancelled, the length cap),
       the lock and dirty-flag merging, the hash skip, finding the message for v1
       threads, and the removal rule.
-- [ ] `npm run check` passes.
+- [x] `npm run check` passes.
 
 ## Resolved Questions
 
