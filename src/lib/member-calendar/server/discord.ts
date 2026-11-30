@@ -22,6 +22,8 @@ export const DiscordErrorCode = {
   UnknownUser: 10013,
   MissingAccess: 50001,
   MissingPermissions: 50013,
+  /** An edit aimed at a system message, such as "X added Y to the thread" (PRD 015). */
+  SystemMessage: 50021,
   ThreadArchived: 50083,
 } as const;
 
@@ -139,12 +141,19 @@ export interface DiscordChannel {
   type: number;
   guild_id?: string;
   name?: string;
+  /** Threads only: the channel the thread is in, and who started it. */
+  parent_id?: string;
+  owner_id?: string;
   thread_metadata?: DiscordThreadMetadata;
 }
+
+/** Only default messages can be edited; system messages have other types. */
+export const MessageType = { Default: 0 } as const;
 
 export interface DiscordMessage {
   id: string;
   channel_id: string;
+  type?: number;
   author?: { id: string; bot?: boolean };
 }
 
@@ -241,6 +250,17 @@ export async function unarchiveThread(threadId: string): Promise<DiscordChannel>
     method: "PATCH",
     body: JSON.stringify({ archived: false }),
     reason: "Adding an RSVP'd member",
+  });
+  if (!thread) throw new DiscordApiError(500, 0, "Empty modify-channel response");
+  return thread;
+}
+
+/** Archives a thread the bot no longer uses (PRD 015). */
+export async function archiveThread(threadId: string, reason: string): Promise<DiscordChannel> {
+  const thread = await discordFetch<DiscordChannel>(`/channels/${encodeURIComponent(threadId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ archived: true }),
+    reason,
   });
   if (!thread) throw new DiscordApiError(500, 0, "Empty modify-channel response");
   return thread;

@@ -74,8 +74,10 @@ vi.mock("../src/lib/member-calendar/server/discord", () => ({
     UnknownMember: 10007,
     UnknownMessage: 10008,
     UnknownUser: 10013,
+    SystemMessage: 50021,
     ThreadArchived: 50083,
   },
+  MessageType: { Default: 0 },
   isDiscordError: (e: unknown, code: number) => e instanceof DiscordApiError && e.code === code,
   channelUrl: (g: string, c: string) => `https://discord.com/channels/${g}/${c}`,
 }));
@@ -531,7 +533,12 @@ const v1Record: ThreadRecord = {
   createdAt: 1,
 };
 const seed = (record: ThreadRecord) => db.set("discord-thread:evt1", JSON.stringify(record));
-const msg = (id: string, author: string) => ({ id, channel_id: "333", author: { id: author } });
+const msg = (id: string, author: string, type?: number) => ({
+  id,
+  channel_id: "333",
+  author: { id: author },
+  ...(type === undefined ? {} : { type }),
+});
 const deleted = () => new DiscordApiError(404, 10008);
 
 describe("thread records (PRD 014)", () => {
@@ -578,6 +585,14 @@ describe("findStarterMessageId (PRD 014, R2.2)", () => {
     ]);
     expect(await findStarterMessageId("333")).toBe("9999999999999999999");
     expect(discord.getMessages).toHaveBeenCalledWith("333", { after: "333", limit: 10 });
+  });
+
+  it("skips the bot's system messages, which can't be edited (PRD 015)", async () => {
+    discord.getMessages.mockResolvedValue([
+      msg("4000", "999", 7), // "the bot added someone to the thread"
+      msg("5000", "999", 0),
+    ]);
+    expect(await findStarterMessageId("333")).toBe("5000");
   });
 
   it("returns null when the bot has no message there", async () => {
@@ -642,6 +657,19 @@ describe("writeStarterMessage (PRD 014, R2.4)", () => {
     expect(next.messageId).toBe("4000");
     expect(discord.editMessage).toHaveBeenLastCalledWith("333", "4000", "text");
     expect((await getThreadRecord("evt1"))?.messageId).toBe("4000");
+  });
+
+  it("finds a real message when the stored one is a system message (PRD 015)", async () => {
+    const record = { ...v1Record, messageId: "m1" };
+    seed(record);
+    discord.editMessage.mockRejectedValueOnce(new DiscordApiError(403, 50021));
+    discord.getMessages.mockResolvedValue([msg("m1", "999", 7)]);
+    discord.postMessage.mockResolvedValue({ id: "5000", channel_id: "333" });
+
+    const next = await writeStarterMessage("evt1", record, "text");
+    expect(next.messageId).toBe("5000");
+    expect(discord.postMessage).toHaveBeenCalledWith("333", "text");
+    expect((await getThreadRecord("evt1"))?.messageId).toBe("5000");
   });
 
   it("posts a new message when the stored one was deleted and none is left", async () => {

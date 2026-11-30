@@ -16,6 +16,7 @@ import {
   editMessage,
   getMessages,
   isDiscordError,
+  MessageType,
   postMessage,
   type DiscordChannel,
   type DiscordMessage,
@@ -128,6 +129,22 @@ export async function forgetThreadRecord(key: string, threadId: string): Promise
   } catch (error) {
     console.error(`[discord] Redis forgetThreadRecord failed for ${key}:`, error);
   }
+}
+
+/**
+ * Points the series at another thread, replacing its record (PRD 015). The
+ * new record has no starter message yet, so the next refresh posts one.
+ */
+export async function replaceThreadRecord(
+  key: string,
+  thread: { threadId: string; url: string },
+  now = Date.now(),
+): Promise<ThreadRecord> {
+  const redis = getRedis();
+  if (!redis) throw new Error("Redis is not configured");
+  const record: ThreadRecord = { threadId: thread.threadId, url: thread.url, createdAt: now };
+  await redis.set(recordKey(key), JSON.stringify(record));
+  return record;
 }
 
 /**
@@ -323,14 +340,20 @@ const byId = (a: DiscordMessage, b: DiscordMessage) => {
 
 /**
  * The bot's earliest message among the thread's oldest few, or null. The bot
- * user's ID is the application's ID, which is DISCORD_CLIENT_ID.
+ * user's ID is the application's ID, which is DISCORD_CLIENT_ID. Only default
+ * messages count: when the bot adds someone to a thread, Discord logs a system
+ * message under the bot's name, and system messages can't be edited (PRD 015).
  */
 export async function findStarterMessageId(threadId: string): Promise<string | null> {
   const botId = memberEnv.discordClientId();
   if (!botId) return null;
   // Every message in a thread has an ID greater than the thread's.
   const messages = await getMessages(threadId, { after: threadId, limit: STARTER_SEARCH_LIMIT });
-  const own = messages.filter((m) => m.author?.id === botId).sort(byId);
+  const own = messages
+    .filter(
+      (m) => m.author?.id === botId && (m.type ?? MessageType.Default) === MessageType.Default,
+    )
+    .sort(byId);
   return own[0]?.id ?? null;
 }
 
@@ -377,8 +400,12 @@ export async function writeStarterMessage(
       await editMessage(record.threadId, found.messageId, content);
       return found.record;
     } catch (error) {
-      if (attempt > 1 || !isDiscordError(error, DiscordErrorCode.UnknownMessage)) throw error;
-      console.error(`[discord] starter message for ${key} was deleted; finding it again`);
+      // Deleted, or a system message stored before those were filtered out (PRD 015).
+      const lost =
+        isDiscordError(error, DiscordErrorCode.UnknownMessage) ||
+        isDiscordError(error, DiscordErrorCode.SystemMessage);
+      if (attempt > 1 || !lost) throw error;
+      console.error(`[discord] starter message for ${key} can't be edited; finding it again`);
       const { messageId: _deleted, ...rest } = found.record;
       record = (await updateThreadRecord(key, record.threadId, { messageId: undefined })) ?? rest;
     }

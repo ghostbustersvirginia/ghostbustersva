@@ -53,7 +53,13 @@ const DiscordApiError = vi.hoisted(
 vi.mock("../src/lib/member-calendar/server/discord", () => ({
   ...discord,
   DiscordApiError,
-  DiscordErrorCode: { UnknownChannel: 10003, UnknownMessage: 10008, ThreadArchived: 50083 },
+  DiscordErrorCode: {
+    UnknownChannel: 10003,
+    UnknownMessage: 10008,
+    SystemMessage: 50021,
+    ThreadArchived: 50083,
+  },
+  MessageType: { Default: 0 },
   isDiscordError: (e: unknown, code: number) => e instanceof DiscordApiError && e.code === code,
   channelUrl: (g: string, c: string) => `https://discord.com/channels/${g}/${c}`,
 }));
