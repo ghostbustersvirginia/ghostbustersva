@@ -19,10 +19,10 @@
     "probe:invites": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/calendar-invite-probe.ts"
   },
   "dependencies": {
-    "@astrojs/markdoc": "^0.15.11",
-    "@astrojs/react": "^5.0.7",
+    "@astrojs/markdoc": "^2.1.5",
+    "@astrojs/react": "^7.1.9",
     "@astrojs/sitemap": "^3.7.6",
-    "@astrojs/vercel": "^9.0.5",
+    "@astrojs/vercel": "^11.0.22",
     "@fullcalendar/react": "^7.1.5",
     "@ghostbustersva/readyled": "^0.1.6",
     "@types/react": "^19.3.3",
@@ -32,7 +32,7 @@
     "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.12.0",
     "@vercel/oidc": "^4.0.9",
-    "astro": "^5.18.2",
+    "astro": "^7.4.13",
     "google-auth-library": "^11.3.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
