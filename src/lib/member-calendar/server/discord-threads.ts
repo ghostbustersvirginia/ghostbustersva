@@ -131,6 +131,22 @@ export async function forgetThreadRecord(key: string, threadId: string): Promise
 }
 
 /**
+ * Points the series at another thread, replacing its record (PRD 015). The
+ * new record has no starter message yet, so the next refresh posts one.
+ */
+export async function replaceThreadRecord(
+  key: string,
+  thread: { threadId: string; url: string },
+  now = Date.now(),
+): Promise<ThreadRecord> {
+  const redis = getRedis();
+  if (!redis) throw new Error("Redis is not configured");
+  const record: ThreadRecord = { threadId: thread.threadId, url: thread.url, createdAt: now };
+  await redis.set(recordKey(key), JSON.stringify(record));
+  return record;
+}
+
+/**
  * Merges fields into the series' record, but only while it still names this
  * thread, so a late write can't land on a replacement thread. Returns the
  * merged record, or null if the record is gone or names another thread.

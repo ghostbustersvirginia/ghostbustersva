@@ -85,7 +85,8 @@ export const memberEnv = {
   /** Where access requests are emailed (default: the organizers group). */
   officersEmail: () => read("OFFICERS_EMAIL") ?? memberEnv.organizersGroup(),
   siteOrigin: (): string => {
-    const site = read("SITE_URL") ?? import.meta.env.SITE ?? "";
+    // import.meta.env only exists under Astro/Vite, not in scripts run by plain Node.
+    const site = read("SITE_URL") ?? import.meta.env?.SITE ?? "";
     try {
       return new URL(site).origin;
     } catch {
