@@ -268,13 +268,7 @@ export type SendUpdates = "all" | "none";
 
 /** Which row of PRD 012's R2 table a status change falls in, for logs (R6.2). */
 export type InviteRow =
-  | "join"
-  | "leave"
-  | "switch"
-  | "decline"
-  | "decline-new"
-  | "remove-declined"
-  | "unchanged";
+  "join" | "leave" | "switch" | "decline" | "decline-new" | "remove-declined" | "unchanged";
 
 const GOING = (status: SnapshotStatus) => status === "accepted" || status === "tentative";
 

@@ -14,12 +14,7 @@
  */
 
 export type ChapterKey =
-  | "blue-ridge"
-  | "central"
-  | "nova"
-  | "fredericksburg"
-  | "southeast"
-  | "virtual";
+  "blue-ridge" | "central" | "nova" | "fredericksburg" | "southeast" | "virtual";
 
 export interface Chapter {
   key: ChapterKey;
