@@ -24,6 +24,14 @@ const SANITIZE_HTML_BUNDLE = [
   "is-plain-object",
   "launder",
   "parse-srcset",
+  // sanitize-html and launder require() these at runtime. Astro 7's bundler
+  // leaves those calls in place and Vercel's file tracer doesn't follow them,
+  // so they must be bundled too or the function fails with "Cannot find module".
+  "postcss",
+  "nanoid",
+  "picocolors",
+  "source-map-js",
+  "dayjs",
 ];
 
 // https://astro.build/config
