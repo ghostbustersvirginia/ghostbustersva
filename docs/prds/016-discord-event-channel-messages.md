@@ -55,21 +55,23 @@ a webhook that can be triggered by a discord bot (GBVA Automation bot).
 
 ### R2. Rows
 
-1. Each row has the day of week and date (`Sat, Dec 20`), the time (`7:00 PM–9:00 PM`,
-   `All day`, or `All day, through Sun, Dec 21`), the title linking to the event on the
+The layout of rows and embeds is in [PRD 016b](016b-discord-event-message-layout.md).
+
+1. Each row has the date and day of week, the time, the title linking to the event on the
    member calendar, and, when the event has one, a link to its Discord thread.
 2. Times are Eastern, as in the PRD 014 summaries; the footer says so.
 3. The thread is the event's `discordThreadUrl` property, then the series' Redis thread
    record (PRD 010, R3.4).
 4. Titles are escaped so Markdown in them can't break the row or its link.
-5. An embed description holds at most 4,096 characters. Rows that don't fit are dropped
-   from the end and replaced by "…and N more on the member calendar", linked.
+5. Rows past Discord's message limits are dropped from the end and replaced by "…and N
+   more on the member calendar", linked (PRD 016b, R5).
 
 ### R3. Messages
 
-1. Each message has one embed: the section title with its date range, the rows, a link to
-   the member calendar, and an "Updated" footer. No hero images.
-2. The first message also has a heading above its embed, `# 📅 GBVA Member Calendar`,
+1. Each message is one section: one or more embeds (PRD 016b) with the section title and
+   date range, the rows, a link to the member calendar, and an "Updated" footer. No hero
+   images.
+2. The first message also has a heading above its embeds, `# 📅 GBVA Member Calendar`,
    linking to `/members/calendar`, without a link preview.
 3. The three message IDs, their channel and a hash of each message (without the timestamp) are
    kept in Redis under `discord-calendar-board`.
@@ -102,7 +104,7 @@ a webhook that can be triggered by a discord bot (GBVA Automation bot).
 
 | #   | Decision                                                                                                                                                             |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | One embed per message. An embed description holds 4,096 characters, about 20 rows; a message's embeds share 6,000, so more embeds wouldn't help.                     |
+| D1  | One message per section. Superseded by PRD 016b: a long section is split into week embeds within its message.                                                        |
 | D2  | Later sections show a series once. Weekly meetings would otherwise fill them; a series has one thread, so one row still links everything.                            |
 | D3  | Times are formatted text in Eastern rather than Discord `<t:…>` timestamps, which can't show all-day events without a time.                                          |
 | D4  | No hero images in this iteration. An embed has one image, so a list can't show one per event.                                                                        |

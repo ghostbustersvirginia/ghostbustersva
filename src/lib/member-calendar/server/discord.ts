@@ -228,12 +228,10 @@ export interface DiscordEmbed {
   url?: string;
   description?: string;
   color?: number;
+  fields?: { name: string; value: string; inline?: boolean }[];
   footer?: { text: string };
   timestamp?: string;
 }
-
-/** Longest embed description Discord accepts. */
-export const EMBED_DESCRIPTION_MAX = 4096;
 
 /** Posts embeds, with optional text above them. Mentions are disabled. */
 export async function postEmbeds(
