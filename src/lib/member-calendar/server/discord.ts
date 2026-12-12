@@ -220,6 +220,76 @@ export async function editMessage(
   return message;
 }
 
+/* --- Embeds (PRD 016) ---------------------------------------------------- */
+
+/** The parts of a Discord embed this integration uses. */
+export interface DiscordEmbed {
+  title?: string;
+  url?: string;
+  description?: string;
+  color?: number;
+  footer?: { text: string };
+  timestamp?: string;
+}
+
+/** Longest embed description Discord accepts. */
+export const EMBED_DESCRIPTION_MAX = 4096;
+
+/** Posts embeds, with optional text above them. Mentions are disabled. */
+export async function postEmbeds(
+  channelId: string,
+  embeds: DiscordEmbed[],
+  content = "",
+): Promise<DiscordMessage> {
+  const message = await discordFetch<DiscordMessage>(
+    `/channels/${encodeURIComponent(channelId)}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({ content, embeds, allowed_mentions: { parse: [] } }),
+    },
+  );
+  if (!message) throw new DiscordApiError(500, 0, "Empty create-message response");
+  return message;
+}
+
+/**
+ * Replaces a message's embeds and its text (cleared when `content` is empty).
+ * Only the bot's own messages can be edited.
+ */
+export async function editEmbeds(
+  channelId: string,
+  messageId: string,
+  embeds: DiscordEmbed[],
+  content = "",
+): Promise<DiscordMessage> {
+  const message = await discordFetch<DiscordMessage>(
+    `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ content, embeds, allowed_mentions: { parse: [] } }),
+    },
+  );
+  if (!message) throw new DiscordApiError(500, 0, "Empty edit-message response");
+  return message;
+}
+
+/** One message; throws code 10008 (UnknownMessage) if it was deleted. */
+export async function getMessage(channelId: string, messageId: string): Promise<DiscordMessage> {
+  const message = await discordFetch<DiscordMessage>(
+    `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
+  );
+  if (!message) throw new DiscordApiError(500, 0, "Empty get-message response");
+  return message;
+}
+
+/** Deletes one of the bot's own messages. */
+export async function deleteMessage(channelId: string, messageId: string): Promise<void> {
+  await discordFetch(
+    `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "DELETE" },
+  );
+}
+
 /**
  * Up to `limit` (1–100) messages after `after`. Needs Read Message History
  * (PRD 014, R2.2). Discord doesn't promise an order, so callers sort by ID.

@@ -191,6 +191,32 @@ UA='DiscordBot (https://ghostbustersva.com, 1.0)'
 
 - [x] Run `unset DISCORD_BOT_TOKEN` when you're done.
 
+## 8. Event calendar lists (PRD 016)
+
+The bot keeps three embed messages in `#events-calendar` listing the next year of events.
+
+- [ ] In `#events-calendar` → **Edit Channel → Permissions**, add an override for the
+      bot's role that allows **View Channel**, **Send Messages**, **Embed Links** and
+      **Read Message History**. Embed Links isn't in the step 4 invite, so the override
+      is required.
+- [ ] Set `DISCORD_CALENDAR_CHANNEL_ID` = `1581392424851214428` in Vercel. Use the test
+      channel for Preview and Development.
+- [ ] Generate a webhook token with `openssl rand -hex 32` and set it as
+      `DISCORD_AUTOMATION_TOKEN` (secret). Leave it unset to turn the webhook off.
+- [ ] Configure the GBVA Automation bot to call:
+
+  ```sh
+  curl -s -X POST -H "Authorization: Bearer $DISCORD_AUTOMATION_TOKEN" \
+    https://ghostbustersva.com/api/discord/calendar-board
+  ```
+
+  It returns `{"ok":true,"created":0,"edited":1,"unchanged":2,"events":14}`.
+
+- [ ] Officers can also use **Update Discord Calendar** in the member calendar's account
+      menu.
+
+Deleting one of the three messages is safe: the next update reposts all three in order.
+
 ---
 
 ## If a secret leaks
@@ -201,6 +227,8 @@ UA='DiscordBot (https://ghostbustersva.com, 1.0)'
 - **Client secret:** Developer Portal → OAuth2 → **Reset Secret**, then update
   `DISCORD_CLIENT_SECRET` and redeploy. Existing links aren't affected, because the site
   stores only Discord user IDs, not OAuth tokens.
+- **Automation token:** generate a new `DISCORD_AUTOMATION_TOKEN`, update it in Vercel
+  and in the Automation bot, and redeploy.
 
 ## Done when
 

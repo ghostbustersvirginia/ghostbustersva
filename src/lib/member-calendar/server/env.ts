@@ -70,6 +70,10 @@ export const memberEnv = {
   discordBotToken: () => read("DISCORD_BOT_TOKEN"),
   discordGuildId: () => read("DISCORD_GUILD_ID"),
   discordEventsChannelId: () => read("DISCORD_EVENTS_CHANNEL_ID"),
+  /** `#events-calendar`, where the three event lists live (PRD 016). */
+  discordCalendarChannelId: () => read("DISCORD_CALENDAR_CHANNEL_ID"),
+  /** Bearer token the GBVA Automation bot sends to the calendar webhook (PRD 016, R4.2). */
+  discordAutomationToken: () => read("DISCORD_AUTOMATION_TOKEN"),
   /** True only when every Discord variable is set (PRD 010 feature switch). */
   discordEnabled: (): boolean =>
     Boolean(

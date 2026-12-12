@@ -43,7 +43,7 @@ export interface RenderedSummary {
 }
 
 /** "Tue, Dec 2", by calendar date for all-day events. */
-function formatDay(event: GoogleEvent): string {
+export function formatDay(event: GoogleEvent): string {
   const dateTime = event.start?.dateTime;
   const date = event.start?.date;
   const options: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };

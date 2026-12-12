@@ -23,6 +23,7 @@ import {
 import { hasRequest } from "../../../lib/member-calendar/server/membership-sheet";
 import { saveMemberName } from "../../../lib/member-calendar/server/store";
 import { discordLinkState } from "../../../lib/member-calendar/server/discord-store";
+import { calendarBoardEnabled } from "../../../lib/member-calendar/server/discord-calendar-board";
 import { checkRateLimit, getIp } from "../../../lib/rate-limit";
 import type { SessionState } from "../../../lib/member-calendar/types";
 
@@ -45,6 +46,7 @@ export const GET: APIRoute = async ({ request }) => {
         clientId,
         user: { email: session.email, name: session.name, isOrganizer: session.isOrganizer },
         discord: await discordLinkState(session.email),
+        calendarBoard: session.isOrganizer && calendarBoardEnabled(),
       } satisfies SessionState),
       check.setCookie,
     );
@@ -114,6 +116,7 @@ export const POST: APIRoute = async ({ request }) => {
         clientId,
         user: { email: user.email, name: user.name, isOrganizer: membership.isOrganizer },
         discord: await discordLinkState(user.email),
+        calendarBoard: membership.isOrganizer && calendarBoardEnabled(),
       } satisfies SessionState,
       200,
       headers,

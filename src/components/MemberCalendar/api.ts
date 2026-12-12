@@ -1,6 +1,7 @@
 /** Browser-side calls to the member calendar API (PRD 008). */
 import type {
   ApiError,
+  CalendarBoardResponse,
   CalendarEvent,
   EventsResponse,
   RequestAccessResponse,
@@ -123,6 +124,10 @@ export const sendRsvp = (eventId: string, choice: RsvpChoice, scope: RsvpScope) 
 /** Re-sends invitations for upcoming Yes/Maybe RSVPs (PRD 012, R4). */
 export const updateMyCalendar = () =>
   request<UpdateCalendarResponse>("/api/calendar/update-my-calendar", { method: "POST" });
+
+/** Officers: refreshes the event lists in Discord's #events-calendar (PRD 016, R4.1). */
+export const updateDiscordCalendar = () =>
+  request<CalendarBoardResponse>("/api/calendar/discord-board", { method: "POST" });
 
 /** Venue coordinates for map queries (PRD 009, R5.3). Missing keys = not looked up yet. */
 export async function geocodeVenueQueries(
