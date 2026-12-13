@@ -24,3 +24,19 @@ export function updateCalendarNotice({ sent, total }: { sent: number; total: num
     text: `Sent ${sent} calendar ${sent === 1 ? "invitation" : "invitations"}. Check your email if ${sent === 1 ? "it doesn't" : "they don't"} appear.`,
   };
 }
+
+/** What "Update Discord Calendar" tells the officer (PRD 016, R4.1). */
+export function calendarBoardNotice({
+  created,
+  edited,
+  events,
+}: {
+  created: number;
+  edited: number;
+  events: number;
+}): Notice {
+  const listed = `${events} ${events === 1 ? "event" : "events"}`;
+  if (created > 0) return { tone: "ok", text: `Posted the Discord event calendar (${listed}).` };
+  if (edited > 0) return { tone: "ok", text: `Updated the Discord event calendar (${listed}).` };
+  return { tone: "ok", text: `The Discord event calendar is already up to date (${listed}).` };
+}

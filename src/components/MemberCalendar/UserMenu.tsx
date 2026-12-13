@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { FaChevronDown, FaDiscord, FaRegUser } from "react-icons/fa6";
 import type { DiscordLinkState, DiscordLinkStatus } from "../../lib/member-calendar/types";
 import {
+  calendarBoardNotice,
   UPDATING_CALENDAR,
   updateCalendarNotice,
   type Notice,
 } from "../../lib/member-calendar/update-calendar";
-import { DISCORD_LINK_START, unlinkDiscord, updateMyCalendar } from "./api";
+import { DISCORD_LINK_START, unlinkDiscord, updateDiscordCalendar, updateMyCalendar } from "./api";
 import { DISCORD_STATUS_MESSAGES } from "./discord-status";
 
 const LATE_CHANGES_CSV = "/api/calendar/late-changes.csv";
@@ -18,6 +19,8 @@ const LATE_CHANGES_CSV = "/api/calendar/late-changes.csv";
 interface Props {
   name: string;
   isOrganizer: boolean;
+  /** Officers: show "Update Discord Calendar" (PRD 016, R4.1). */
+  calendarBoard: boolean;
   discord: DiscordLinkState;
   onDiscordChange: (next: DiscordLinkState, status?: DiscordLinkStatus) => void;
   onDiscordError: (message: string) => void;
@@ -29,6 +32,7 @@ interface Props {
 export default function UserMenu({
   name,
   isOrganizer,
+  calendarBoard,
   discord,
   onDiscordChange,
   onDiscordError,
@@ -38,6 +42,7 @@ export default function UserMenu({
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [updatingBoard, setUpdatingBoard] = useState(false);
 
   // Close on an outside click, or on Esc with focus back on the icon (R1.5).
   useEffect(() => {
@@ -94,6 +99,22 @@ export default function UserMenu({
     }
   };
 
+  const handleUpdateBoard = async () => {
+    close();
+    setUpdatingBoard(true);
+    onNotice({ tone: "ok", text: "Updating the Discord event calendar…" });
+    try {
+      onNotice(calendarBoardNotice(await updateDiscordCalendar()));
+    } catch (e) {
+      onNotice({
+        tone: "error",
+        text: e instanceof Error ? e.message : "Couldn't update the Discord calendar.",
+      });
+    } finally {
+      setUpdatingBoard(false);
+    }
+  };
+
   return (
     <details ref={detailsRef} className="mc-togglebar mc-menu mc-user">
       <summary className="mc-togglebar__btn" title="Account" aria-label={`Account menu, ${name}`}>
@@ -135,6 +156,17 @@ export default function UserMenu({
           <a className="mc-user__item" href={LATE_CHANGES_CSV} download onClick={close}>
             Export Late Changes
           </a>
+        )}
+        {isOrganizer && calendarBoard && (
+          <button
+            type="button"
+            className="mc-user__item"
+            onClick={handleUpdateBoard}
+            disabled={updatingBoard}
+            title="Post or refresh the upcoming-events lists in Discord's #events-calendar"
+          >
+            {updatingBoard ? "Updating Discord Calendar…" : "Update Discord Calendar"}
+          </button>
         )}
         <button
           type="button"

@@ -147,6 +147,7 @@ export default function MemberCalendarApp() {
     <UserMenu
       name={session.user.name}
       isOrganizer={session.user.isOrganizer}
+      calendarBoard={session.calendarBoard ?? false}
       discord={session.discord}
       onDiscordChange={handleDiscordChange}
       onDiscordError={setDiscordError}

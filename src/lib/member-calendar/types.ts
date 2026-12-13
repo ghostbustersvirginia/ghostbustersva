@@ -83,6 +83,8 @@ export type SessionState =
       user: { email: string; name: string; isOrganizer: boolean };
       clientId: string | null;
       discord: DiscordLinkState;
+      /** Officers only: whether "Update Discord Calendar" is available (PRD 016, R4.1). */
+      calendarBoard?: boolean;
     };
 
 export interface EventsResponse {
@@ -100,6 +102,16 @@ export interface RsvpResponse {
 }
 
 /** "Update My Calendar" result (PRD 012, R4.6, R4.7). */
+/** Result of refreshing the `#events-calendar` messages (PRD 016, R4.3). */
+export interface CalendarBoardResponse {
+  ok: true;
+  created: number;
+  edited: number;
+  unchanged: number;
+  /** Rows listed across the three messages. */
+  events: number;
+}
+
 export interface UpdateCalendarResponse {
   ok: true;
   /** Invitations sent. */

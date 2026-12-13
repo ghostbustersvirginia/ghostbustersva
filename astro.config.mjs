@@ -196,6 +196,17 @@ export default defineConfig({
         access: "secret",
         optional: true,
       }),
+      // PRD 016: the #events-calendar lists and the Automation bot's webhook token.
+      DISCORD_CALENDAR_CHANNEL_ID: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
+      DISCORD_AUTOMATION_TOKEN: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
     },
   },
   adapter: vercel(),
