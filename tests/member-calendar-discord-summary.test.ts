@@ -670,3 +670,72 @@ describe("refreshThreadNow with event changes (R5)", () => {
     );
   });
 });
+
+describe("refreshThreadNow for a multi-day event (PRD 017)", () => {
+  const satDay: GoogleEvent = {
+    id: "sat1",
+    summary: "Central - Totally Rad (Saturday)",
+    location: "Richmond Raceway",
+    start: { dateTime: "2026-12-12T07:00:00-05:00" },
+    end: { dateTime: "2026-12-12T17:00:00-05:00" },
+    attendees: people(["accepted", "tentative"]),
+  };
+  const sunDay: GoogleEvent = {
+    ...satDay,
+    id: "sun1",
+    summary: "Central - Totally Rad (Sunday)",
+    start: { dateTime: "2026-12-13T09:30:00-05:00" },
+    end: { dateTime: "2026-12-13T17:00:00-05:00" },
+    attendees: people(["accepted"]),
+  };
+  let days: Map<string, GoogleEvent>;
+
+  beforeEach(() => {
+    db.clear();
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    days = new Map([
+      ["sat1", satDay],
+      ["sun1", sunDay],
+    ]);
+    google.getCalendarEvent.mockImplementation(async (_cal: string, id: string) => days.get(id));
+    discord.postMessage.mockResolvedValue({ id: "n1", channel_id: "333" });
+    discord.editMessage.mockResolvedValue({ id: "m1", channel_id: "333" });
+  });
+
+  it("renders a row per day, and renames a thread first made for one day", async () => {
+    const oneDay = encodeSignature(
+      eventSignature({ kind: "one-off", event: satDay, counts: zero }),
+    );
+    db.set(
+      "discord-thread:sat1",
+      JSON.stringify({ ...record, days: ["sat1", "sun1"], eventSignature: oneDay }),
+    );
+    expect(await refreshThreadNow("sat1")).toBe("updated");
+    const content = discord.editMessage.mock.calls[0][2] as string;
+    expect(content).toContain("**Central - Totally Rad**");
+    expect(content).toContain("Sat, Dec 12 · 7:00 AM–5:00 PM · ✅ 1 · ❔ 1");
+    expect(content).toContain("Sun, Dec 13 · 9:30 AM–5:00 PM · ✅ 1");
+    expect(discord.renameThread).toHaveBeenCalledWith("333", "Central - Totally Rad");
+    expect(discord.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("announces a day's time change on later refreshes", async () => {
+    db.set("discord-thread:sat1", JSON.stringify({ ...record, days: ["sat1", "sun1"] }));
+    await refreshThreadNow("sat1");
+    db.delete("discord-refresh-last:sat1");
+    days.set("sun1", { ...sunDay, start: { dateTime: "2026-12-13T10:00:00-05:00" } });
+    await refreshThreadNow("sat1");
+    expect(discord.postMessage).toHaveBeenCalledWith(
+      "333",
+      expect.stringContaining("🕒 Sun, Dec 13: Time changed: 9:30 AM–5:00 PM → 10:00 AM–5:00 PM"),
+    );
+  });
+
+  it("refreshes the owner's thread when asked for another day", async () => {
+    db.set("discord-thread:sat1", JSON.stringify({ ...record, days: ["sat1", "sun1"] }));
+    db.set("discord-thread-group:sun1", "sat1");
+    expect(await requestThreadRefresh("sun1")).toBe("updated");
+    expect(discord.editMessage).toHaveBeenCalledWith("333", "m1", expect.any(String));
+  });
+});

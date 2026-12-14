@@ -14,7 +14,8 @@ import type { RsvpChoice } from "../types";
 import { addLinkedMember, removeMemberFromThread } from "./discord-members";
 import { requestThreadRefresh } from "./discord-refresh";
 import { addMemberSeries, getDiscordLink, removeMemberSeries } from "./discord-store";
-import { ensureEventThread, getThreadRecord, seriesKey } from "./discord-threads";
+import { ensureThreadFor } from "./discord-multiday";
+import { getThreadRecord, resolveThreadKey, seriesKey } from "./discord-threads";
 import { memberEnv } from "./env";
 import { getCalendarEvent, listEventInstances, type GoogleEvent } from "./google-api";
 import { statusOf } from "./logic";
@@ -51,19 +52,21 @@ async function updateThreadMembership(rsvp: SiteRsvp, key: string): Promise<void
 /**
  * A Yes/Maybe on `event`, from the site or from Google Calendar (PRD 014, R6):
  * track the series, make sure its thread exists, and add the member if linked.
+ * Days of a multi-day event share one thread (PRD 017, R3, R4).
  */
 export async function joinSeriesThread(event: GoogleEvent, email: string): Promise<void> {
   const key = seriesKey(event);
   // Track first, so a member who links later is backfilled even if the thread
-  // can't be made right now (R4.1, R4.3).
+  // can't be made right now (R4.1, R4.3). The backfill follows day pointers.
   await addMemberSeries(email, key);
-  const thread = await ensureEventThread(event);
-  if (!thread) return;
-  if ((await addLinkedMember(email, key, thread)) !== "thread-gone") return;
+  const found = await ensureThreadFor(event);
+  if (!found) return;
+  if (found.key !== key) await addMemberSeries(email, found.key);
+  if ((await addLinkedMember(email, found.key, found.record)) !== "thread-gone") return;
 
   // The thread was deleted in Discord: make a new one, once.
-  const fresh = await ensureEventThread(event);
-  if (fresh) await addLinkedMember(email, key, fresh);
+  const fresh = await ensureThreadFor(event);
+  if (fresh) await addLinkedMember(email, fresh.key, fresh.record);
 }
 
 /**
@@ -89,6 +92,16 @@ export async function hasUpcomingYesMaybe(
   return instances.some((instance) => GOING(statusOf(instance, email, calendarId)));
 }
 
+/** A Yes or Maybe on any day of a multi-day event, deleted days aside (PRD 017, R4.3). */
+async function goingOnAnyDay(dayIds: string[], email: string): Promise<boolean> {
+  const calendarId = memberEnv.calendarId();
+  for (const id of new Set(dayIds)) {
+    const day = await getCalendarEvent(calendarId, id);
+    if (day && GOING(statusOf(day, email, calendarId))) return true;
+  }
+  return false;
+}
+
 export type LeaveResult = "kept" | "untracked" | "removed" | "not-removed";
 
 /**
@@ -97,17 +110,26 @@ export type LeaveResult = "kept" | "untracked" | "removed" | "not-removed";
  * for them and a linked member is removed from its thread. Nothing here throws.
  */
 export async function leaveSeriesThread(key: string, email: string): Promise<LeaveResult> {
+  // A day of a multi-day event leaves the thread it points at (PRD 017, R4.3).
+  const ownerKey = await resolveThreadKey(key);
+  let thread = await getThreadRecord(ownerKey).catch(() => null);
   try {
-    if (await hasUpcomingYesMaybe(key, email)) return "kept";
+    const days = thread?.days && thread.days.length > 1 ? thread.days : null;
+    const going = days
+      ? await goingOnAnyDay(days, email)
+      : await hasUpcomingYesMaybe(ownerKey, email);
+    if (going) return "kept";
   } catch (error) {
     console.error(`[discord] couldn't check remaining RSVPs for ${key}; nobody removed:`, error);
     return "kept";
   }
 
   await removeMemberSeries(email, key);
-  const [link, thread] = await Promise.all([getDiscordLink(email), getThreadRecord(key)]);
+  if (ownerKey !== key) await removeMemberSeries(email, ownerKey);
+  const link = await getDiscordLink(email);
+  thread ??= await getThreadRecord(ownerKey);
   if (!link || !thread) return "untracked";
-  const result = await removeMemberFromThread(key, thread, link.id);
+  const result = await removeMemberFromThread(ownerKey, thread, link.id);
   return result === "failed" ? "not-removed" : "removed";
 }
 

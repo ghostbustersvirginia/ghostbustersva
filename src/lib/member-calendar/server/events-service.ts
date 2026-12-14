@@ -6,7 +6,7 @@ import { memberEnv } from "./env";
 import { getCalendarEvent, listCalendarEvents, type GoogleEvent } from "./google-api";
 import { normalizeEmail, normalizeEvent, personAttendees, toResponseStatus } from "./logic";
 import { getFingerprints, getMemberNames, writeSnapshots } from "./store";
-import { getThreadRecords, seriesKey } from "./discord-threads";
+import { getThreadRecordsFollowing, seriesKey } from "./discord-threads";
 import { isDiscordThreadUrl } from "./logic";
 import { findMapsLinks } from "../maps-links";
 import { resolveShortLinks } from "./maps-resolver";
@@ -69,11 +69,12 @@ async function withThreadFallback(
 ): Promise<CalendarEvent[]> {
   const missing = events.filter((_, i) => !normalized[i].discordThreadUrl);
   if (missing.length === 0) return normalized;
-  const records = await getThreadRecords(missing.map(seriesKey));
+  // Following multi-day pointers (PRD 017, R8.1).
+  const records = await getThreadRecordsFollowing(missing.map(seriesKey));
   if (records.size === 0) return normalized;
   return normalized.map((event, i) => {
     if (event.discordThreadUrl) return event;
-    const url = records.get(seriesKey(events[i]))?.url;
+    const url = records.get(seriesKey(events[i]))?.record.url;
     return isDiscordThreadUrl(url) ? { ...event, discordThreadUrl: url } : event;
   });
 }

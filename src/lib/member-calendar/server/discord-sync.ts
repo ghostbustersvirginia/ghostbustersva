@@ -20,7 +20,8 @@
 import { waitUntil } from "@vercel/functions";
 import { requestThreadRefresh } from "./discord-refresh";
 import { joinSeriesThread, leaveSeriesThread } from "./discord-rsvp";
-import { getThreadRecords, seriesKey } from "./discord-threads";
+import { sweepDayGroups } from "./discord-multiday";
+import { getThreadRecordsFollowing, seriesKey } from "./discord-threads";
 import { listedSignature, parseWatchEntry, SIGNATURES_KEY, type WatchEntry } from "./discord-watch";
 import { memberEnv } from "./env";
 import { getCalendarEvent, type GoogleEvent } from "./google-api";
@@ -87,11 +88,12 @@ export async function eventChangeJobs(
   if (!redis) return [];
   try {
     const upcoming = events.filter((event) => eventEndMs(event) > nowMs);
-    const threads = await getThreadRecords(upcoming.map(seriesKey));
+    // Days of a multi-day event are watched under the thread they point at (PRD 017).
+    const threads = await getThreadRecordsFollowing(upcoming.map(seriesKey));
     const watched = new Map<string, WatchEntry>();
     for (const event of upcoming) {
-      const key = seriesKey(event);
-      if (threads.has(key)) watched.set(event.id, { s: listedSignature(event), k: key });
+      const found = threads.get(seriesKey(event));
+      if (found) watched.set(event.id, { s: listedSignature(event), k: found.key });
     }
     const listed = new Set(events.map((event) => event.id));
 
@@ -233,6 +235,8 @@ export function scheduleDiscordSync(jobs: DiscordSyncJob[], events: GoogleEvent[
     (async () => {
       await queueDiscordSyncJobs([...jobs, ...(await eventChangeJobs(events))]);
       await processDiscordSyncQueue();
+      // Merge multi-day threads nobody has touched (PRD 017, R6.5).
+      await sweepDayGroups(events);
     })().catch((error) => {
       console.error("[discord] Google-side sync work failed:", error);
     }),

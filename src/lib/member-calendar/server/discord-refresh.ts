@@ -8,12 +8,17 @@
  * change the text is skipped. Nothing here throws.
  */
 import { DiscordErrorCode, isDiscordError, postMessage, renameThread } from "./discord";
+import { splitDaySuffix } from "./day-groups";
 import {
   CANCELLED_NOTICE,
   changeNotice,
+  decodeMultiDaySignature,
   decodeSignature,
+  encodeMultiDaySignature,
   encodeSignature,
   eventSignature,
+  multiDayChangeNotice,
+  multiDaySignature,
   renderSummary,
   SERIES_ROWS,
   type SummaryInput,
@@ -21,6 +26,7 @@ import {
 import {
   forgetThreadRecord,
   getThreadRecord,
+  resolveThreadKey,
   updateThreadRecord,
   writeStarterMessage,
   type ThreadRecord,
@@ -60,9 +66,12 @@ export type RefreshResult = "updated" | "unchanged" | "no-thread" | "archived" |
 export async function loadSummaryInput(
   key: string,
   nowMs = Date.now(),
+  /** A multi-day record lists its days (PRD 017, R2.1). */
+  record?: ThreadRecord | null,
 ): Promise<SummaryInput | null> {
   const calendarId = memberEnv.calendarId();
   const excluded = memberEnv.groupAddresses();
+  if (record?.days && record.days.length > 1) return loadMultiDayInput(record.days);
   const event = await getCalendarEvent(calendarId, key, { includeCancelled: true });
   if (!event) return null;
   const cancelled = event.status === "cancelled";
@@ -88,7 +97,77 @@ export async function loadSummaryInput(
   return { kind: "series", master: event, upcoming };
 }
 
+/**
+ * The days of a multi-day event, soonest first (PRD 017, R5). Deleted days are
+ * dropped; cancelled ones stay, marked. Null if no day is left in Google.
+ */
+async function loadMultiDayInput(dayIds: string[]): Promise<SummaryInput | null> {
+  const calendarId = memberEnv.calendarId();
+  const excluded = memberEnv.groupAddresses();
+  const events = await Promise.all(
+    [...new Set(dayIds)].map((id) => getCalendarEvent(calendarId, id, { includeCancelled: true })),
+  );
+  const days = events
+    .filter((event): event is GoogleEvent => event !== null)
+    .sort((a, b) => eventStartMs(a) - eventStartMs(b))
+    .map((event) => ({
+      event,
+      counts: rsvpCounts(event, calendarId, excluded),
+      cancelled: event.status === "cancelled",
+    }));
+  if (days.length === 0) return null;
+  const lead = days.find((day) => !day.cancelled) ?? days[0];
+  const summary = lead.event.summary ?? "";
+  return {
+    kind: "multi-day",
+    title: splitDaySuffix(summary)?.base ?? summary.trim(),
+    days,
+    cancelled: days.every((day) => day.cancelled),
+  };
+}
+
 /* --- Change and cancellation posts (R5) ----------------------------------- */
+
+async function renameQuietly(key: string, threadId: string, title: string): Promise<void> {
+  try {
+    await renameThread(threadId, title);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[discord] renaming the thread for ${key} failed: ${message}`);
+  }
+}
+
+/**
+ * Multi-day notices, per day (PRD 017, R7). The first multi-day refresh only
+ * stores the signature, renaming a thread that was made for one day to the
+ * base title (R3.4).
+ */
+async function announceMultiDayChanges(
+  key: string,
+  record: ThreadRecord,
+  input: Extract<SummaryInput, { kind: "multi-day" }>,
+): Promise<ThreadRecord> {
+  const signature = multiDaySignature(input);
+  const stored = encodeMultiDaySignature(signature);
+  const reset = record.cancelledPosted ? { cancelledPosted: undefined } : {};
+  const previous = decodeMultiDaySignature(record.eventSignature);
+  if (previous) {
+    const notice = multiDayChangeNotice(previous, signature);
+    if (notice) await postMessage(record.threadId, notice);
+    if (previous.title !== signature.title && signature.title) {
+      await renameQuietly(key, record.threadId, signature.title);
+    }
+  } else {
+    const single = decodeSignature(record.eventSignature);
+    if (single && single.title !== signature.title && signature.title) {
+      await renameQuietly(key, record.threadId, signature.title);
+    }
+  }
+  if (record.eventSignature === stored && !record.cancelledPosted) return record;
+  return (
+    (await updateThreadRecord(key, record.threadId, { eventSignature: stored, ...reset })) ?? record
+  );
+}
 
 /**
  * Posts a notice when the event was cancelled, or its title, time or place
@@ -110,6 +189,7 @@ export async function announceChanges(
     await postMessage(record.threadId, CANCELLED_NOTICE);
     return (await updateThreadRecord(key, record.threadId, { cancelledPosted: true })) ?? record;
   }
+  if (input.kind === "multi-day") return announceMultiDayChanges(key, record, input);
 
   const signature = eventSignature(input);
   const stored = encodeSignature(signature);
@@ -121,12 +201,7 @@ export async function announceChanges(
     if (notice) {
       await postMessage(record.threadId, notice);
       if (previous.title !== signature.title && signature.title) {
-        try {
-          await renameThread(record.threadId, signature.title);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          console.error(`[discord] renaming the thread for ${key} failed: ${message}`);
-        }
+        await renameQuietly(key, record.threadId, signature.title);
       }
     }
   }
@@ -140,7 +215,9 @@ export async function announceChanges(
 
 /** The listed events a summary covers: the event itself, or a series' upcoming dates. */
 function watchedEvents(input: SummaryInput): GoogleEvent[] {
-  return input.kind === "one-off" ? [input.event] : input.upcoming.map((row) => row.event);
+  if (input.kind === "one-off") return [input.event];
+  if (input.kind === "series") return input.upcoming.map((row) => row.event);
+  return input.days.filter((day) => !day.cancelled).map((day) => day.event);
 }
 
 async function waitForSpacing(key: string): Promise<void> {
@@ -164,7 +241,7 @@ export async function refreshThreadNow(key: string): Promise<RefreshResult> {
   if (!record) return "no-thread";
 
   try {
-    const input = await loadSummaryInput(key);
+    const input = await loadSummaryInput(key, Date.now(), record);
     if (!input) {
       // Not a cancellation: Google returns those. Leave the message as it is.
       console.error(`[discord] event ${key} not found; summary left unchanged`);
@@ -209,6 +286,8 @@ export async function requestThreadRefresh(key: string): Promise<RefreshResult |
   if (!memberEnv.discordEnabled()) return "no-thread";
   const redis = getRedis();
   if (!redis) return "no-thread";
+  // A day of a multi-day event refreshes the thread it points at (PRD 017, R2.2).
+  key = await resolveThreadKey(key);
 
   let result: RefreshResult | "queued" = "queued";
   try {

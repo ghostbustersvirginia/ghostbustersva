@@ -18,7 +18,7 @@ import {
   type DiscordEmbed,
 } from "./discord";
 import { formatDay } from "./discord-summary";
-import { eventDeepLink, getThreadRecords, seriesKey } from "./discord-threads";
+import { eventDeepLink, getThreadRecordsFollowing, seriesKey } from "./discord-threads";
 import { memberEnv } from "./env";
 import { listCalendarEvents, type GoogleEvent } from "./google-api";
 import { eventEndMs, eventStartMs, isDiscordThreadUrl, threadUrlFromEvent } from "./logic";
@@ -429,9 +429,10 @@ async function threadUrlsFor(events: GoogleEvent[]): Promise<Map<string, string>
     else missing.push(event);
   }
   if (missing.length > 0) {
-    const records = await getThreadRecords(missing.map(seriesKey));
+    // Following multi-day pointers, so every day links to the shared thread (PRD 017, R8.1).
+    const records = await getThreadRecordsFollowing(missing.map(seriesKey));
     for (const event of missing) {
-      const url = records.get(seriesKey(event))?.url;
+      const url = records.get(seriesKey(event))?.record.url;
       if (isDiscordThreadUrl(url)) urls.set(event.id, url);
     }
   }
