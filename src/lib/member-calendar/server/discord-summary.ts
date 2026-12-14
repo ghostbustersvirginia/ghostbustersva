@@ -34,7 +34,23 @@ export type SummaryInput =
       /** Upcoming instances, soonest first. Only the first SERIES_ROWS are shown. */
       upcoming: SummaryOccurrence[];
       cancelled?: boolean;
+    }
+  | {
+      /** The days of a multi-day event (PRD 017, R5). */
+      kind: "multi-day";
+      /** The base title, without the day suffix. */
+      title: string;
+      /** Every day still in Google, soonest first. */
+      days: MultiDayRow[];
+      /** True when every day is cancelled. */
+      cancelled?: boolean;
     };
+
+export interface MultiDayRow {
+  event: GoogleEvent;
+  counts: RsvpCounts;
+  cancelled: boolean;
+}
 
 export interface RenderedSummary {
   content: string;
@@ -96,7 +112,62 @@ interface Parts {
   rsvps: string[];
 }
 
+/** "7:00 AM–5:00 PM", or "All day" (PRD 017, R5.2). */
+export function formatTimeRange(event: GoogleEvent): string {
+  const start = event.start?.dateTime;
+  if (!start) return "All day";
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone: TIME_ZONE,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const end = event.end?.dateTime;
+  return end
+    ? `${clock.format(new Date(start))}–${clock.format(new Date(end))}`
+    : clock.format(new Date(start));
+}
+
+/** "Sat, Jan 30 · 7:00 AM–5:00 PM · ✅ 6 · ❔ 2", or the day struck through (R5.2, R5.3, R5.5). */
+function dayRow(row: MultiDayRow, firstLocation: string | null): string {
+  const day = formatDay(row.event);
+  if (row.cancelled) return `~~${day}~~ · cancelled`;
+  const parts = [day, formatTimeRange(row.event)];
+  const { yes, maybe } = row.counts;
+  if (yes === 0 && maybe === 0) parts.push("no RSVPs yet");
+  else {
+    parts.push(`✅ ${yes}`);
+    if (maybe > 0) parts.push(`❔ ${maybe}`);
+  }
+  const location = row.event.location?.trim() || null;
+  if (location && location !== firstLocation) parts.push(`📍 ${location}`);
+  return parts.join(" · ");
+}
+
+function multiDayParts(input: Extract<SummaryInput, { kind: "multi-day" }>, nowMs: number): Parts {
+  const title = input.title.trim() || "Event";
+  const { days } = input;
+  const first = days[0];
+  const last = days[days.length - 1];
+  const head = [input.cancelled ? `~~**${title}**~~` : `**${title}**`];
+  const range =
+    days.length > 1
+      ? `${formatDay(first.event)} – ${formatDay(last.event)}`
+      : formatDay(first.event);
+  if (range) head.push(`📅 ${range}`);
+  const location = first.event.location?.trim() || null;
+  const live = days.filter((d) => !d.cancelled);
+  // The next day that hasn't ended, which the calendar can open.
+  const next = live.find((d) => eventEndMs(d.event) > nowMs) ?? live[0] ?? first;
+  const rsvps = input.cancelled
+    ? ["❌ **Cancelled**"]
+    : live.every((d) => eventEndMs(d.event) <= nowMs)
+      ? ["This event has ended."]
+      : ["**RSVPs**", ...days.map((d) => dayRow(d, location))];
+  return { head, location, link: eventDeepLink(next.event.id), rsvps };
+}
+
 function buildParts(input: SummaryInput, nowMs: number): Parts {
+  if (input.kind === "multi-day") return multiDayParts(input, nowMs);
   const lead = input.kind === "one-off" ? input.event : input.master;
   const title = (lead.summary ?? "").trim() || "Event";
   const head = [input.cancelled ? `~~**${title}**~~` : `**${title}**`];
@@ -186,7 +257,9 @@ function wallClock(value: GoogleEvent["start"]): string {
  * rather than dates: the master's date is the first occurrence, and moving one
  * instance only changes its row (R5.2).
  */
-export function eventSignature(input: SummaryInput): EventSignature {
+export function eventSignature(
+  input: Exclude<SummaryInput, { kind: "multi-day" }>,
+): EventSignature {
   const lead = input.kind === "one-off" ? input.event : input.master;
   const base = { title: (lead.summary ?? "").trim(), location: lead.location?.trim() ?? "" };
   if (input.kind === "series") {
@@ -225,7 +298,7 @@ function formatClock(value: string): string {
   return `${hour}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-function formatWhen(start: string, end: string, kind: SummaryInput["kind"]): string {
+function formatWhen(start: string, end: string, kind: "one-off" | "series"): string {
   if (kind === "series") {
     const from = formatClock(start);
     return from === "all day" ? "all day" : `${from}–${formatClock(end)}`;
@@ -241,7 +314,7 @@ function formatWhen(start: string, end: string, kind: SummaryInput["kind"]): str
 export function changeNotice(
   before: EventSignature,
   after: EventSignature,
-  kind: SummaryInput["kind"],
+  kind: "one-off" | "series",
 ): string | null {
   const lines: string[] = [];
   if (before.title !== after.title) {
@@ -264,3 +337,130 @@ export function changeNotice(
 }
 
 export const CANCELLED_NOTICE = "❌ This event was cancelled.";
+
+/* --- Multi-day change notices (PRD 017, R7) ---------------------------- */
+
+export interface DaySignature {
+  id: string;
+  /** dateTime or date, as Google gives it. */
+  start: string;
+  end: string;
+  location: string;
+  cancelled: boolean;
+}
+
+export interface MultiDaySignature {
+  title: string;
+  days: DaySignature[];
+}
+
+export function multiDaySignature(
+  input: Extract<SummaryInput, { kind: "multi-day" }>,
+): MultiDaySignature {
+  return {
+    title: input.title.trim(),
+    days: input.days.map(({ event, cancelled }) => ({
+      id: event.id,
+      start: event.start?.dateTime ?? event.start?.date ?? "",
+      end: event.end?.dateTime ?? event.end?.date ?? "",
+      location: event.location?.trim() ?? "",
+      cancelled,
+    })),
+  };
+}
+
+export function encodeMultiDaySignature(signature: MultiDaySignature): string {
+  return JSON.stringify({
+    v: "days",
+    t: signature.title,
+    d: signature.days.map((d) => [d.id, d.start, d.end, d.location, d.cancelled ? 1 : 0]),
+  });
+}
+
+export function decodeMultiDaySignature(value: string | undefined): MultiDaySignature | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as { v?: unknown; t?: unknown; d?: unknown };
+    if (parsed?.v !== "days" || typeof parsed.t !== "string" || !Array.isArray(parsed.d)) {
+      return null;
+    }
+    const days: DaySignature[] = [];
+    for (const row of parsed.d) {
+      if (!Array.isArray(row) || row.length !== 5) return null;
+      const [id, start, end, location, cancelled] = row as unknown[];
+      if (![id, start, end, location].every((part) => typeof part === "string")) return null;
+      days.push({
+        id: id as string,
+        start: start as string,
+        end: end as string,
+        location: location as string,
+        cancelled: cancelled === 1,
+      });
+    }
+    return { title: parsed.t, days };
+  } catch {
+    return null;
+  }
+}
+
+const asEvent = (day: Pick<DaySignature, "start" | "end">): GoogleEvent => {
+  const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+  return {
+    id: "",
+    start: isDate(day.start) ? { date: day.start } : { dateTime: day.start },
+    end: isDate(day.end) ? { date: day.end } : { dateTime: day.end },
+  };
+};
+
+/** "Sun, Jan 31". */
+const dayLabel = (day: DaySignature) => formatDay(asEvent(day));
+
+/**
+ * The notice for changes between two multi-day signatures, or null (R7).
+ * Days are matched by event ID. A deleted day counts as cancelled.
+ */
+export function multiDayChangeNotice(
+  before: MultiDaySignature,
+  after: MultiDaySignature,
+): string | null {
+  const lines: string[] = [];
+  if (before.title !== after.title) {
+    lines.push(`✏️ Renamed: ${before.title || "Event"} → ${after.title || "Event"}`);
+  }
+  const old = new Map(before.days.map((d) => [d.id, d]));
+  const now = new Map(after.days.map((d) => [d.id, d]));
+
+  for (const day of after.days) {
+    const previous = old.get(day.id);
+    if (day.cancelled) {
+      if (previous && !previous.cancelled) lines.push(`❌ ${dayLabel(day)} was cancelled`);
+      continue;
+    }
+    if (!previous || previous.cancelled) {
+      lines.push(`📅 Added: ${dayLabel(day)}, ${formatTimeRange(asEvent(day))}`);
+      continue;
+    }
+    if (previous.start !== day.start || previous.end !== day.end) {
+      const sameDay = dayLabel(previous) === dayLabel(day);
+      const from = sameDay
+        ? formatTimeRange(asEvent(previous))
+        : `${dayLabel(previous)}, ${formatTimeRange(asEvent(previous))}`;
+      const to = sameDay
+        ? formatTimeRange(asEvent(day))
+        : `${dayLabel(day)}, ${formatTimeRange(asEvent(day))}`;
+      lines.push(`🕒 ${dayLabel(day)}: Time changed: ${from} → ${to}`);
+    }
+    if (previous.location !== day.location) {
+      lines.push(
+        `📍 ${dayLabel(day)}: Location changed: ${previous.location || "none"} → ${day.location || "none"}`,
+      );
+    }
+  }
+  for (const day of before.days) {
+    if (!now.has(day.id) && !day.cancelled) lines.push(`❌ ${dayLabel(day)} was cancelled`);
+  }
+
+  if (lines.length === 0) return null;
+  const message = ["📣 **This event changed**", ...lines].join("\n");
+  return message.length <= MESSAGE_MAX ? message : `${message.slice(0, MESSAGE_MAX - 1)}…`;
+}

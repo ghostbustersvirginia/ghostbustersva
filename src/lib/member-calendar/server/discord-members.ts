@@ -13,7 +13,11 @@ import {
   unarchiveThread,
 } from "./discord";
 import { getDiscordLink, getMemberSeries } from "./discord-store";
-import { forgetThreadRecord, getThreadRecords, type ThreadRecord } from "./discord-threads";
+import {
+  forgetThreadRecord,
+  getThreadRecordsFollowing,
+  type ThreadRecord,
+} from "./discord-threads";
 
 /** "thread-gone": the thread was deleted in Discord and its record has been dropped. */
 export type AddResult = "added" | "not-in-server" | "thread-gone" | "failed";
@@ -76,11 +80,11 @@ export async function addLinkedMember(
 export async function backfillMemberThreads(email: string, discordId: string): Promise<number> {
   const series = await getMemberSeries(email);
   if (series.length === 0) return 0;
-  const records = await getThreadRecords(series);
+  // Days of a multi-day event point at one thread; add to it once (PRD 017, R4.2).
+  const found = await getThreadRecordsFollowing(series);
+  const threads = new Map([...found.values()].map(({ key, record }) => [key, record]));
   let added = 0;
-  for (const key of series) {
-    const thread = records.get(key);
-    if (!thread) continue;
+  for (const [key, thread] of threads) {
     if ((await addMemberToThread(key, thread, discordId)) === "added") added++;
   }
   return added;

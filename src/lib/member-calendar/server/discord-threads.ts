@@ -52,6 +52,8 @@ export interface ThreadRecord {
   eventSignature?: string;
   /** Whether the cancellation notice was posted (PRD 014, R5.3). */
   cancelledPosted?: boolean;
+  /** Event IDs of every day of a multi-day event, owner included (PRD 017, R2). */
+  days?: string[];
 }
 
 /** How many of a v1 thread's oldest messages to search for the starter (PRD 014, R2.2). */
@@ -77,8 +79,16 @@ function parseRecord(value: unknown): ThreadRecord | null {
     }
   }
   if (!data || typeof data !== "object") return null;
-  const { threadId, url, createdAt, messageId, contentHash, eventSignature, cancelledPosted } =
-    data as Record<string, unknown>;
+  const {
+    threadId,
+    url,
+    createdAt,
+    messageId,
+    contentHash,
+    eventSignature,
+    cancelledPosted,
+    days,
+  } = data as Record<string, unknown>;
   if (typeof threadId !== "string" || typeof url !== "string") return null;
   const record: ThreadRecord = {
     threadId,
@@ -89,6 +99,10 @@ function parseRecord(value: unknown): ThreadRecord | null {
   if (typeof contentHash === "string" && contentHash) record.contentHash = contentHash;
   if (typeof eventSignature === "string") record.eventSignature = eventSignature;
   if (cancelledPosted === true) record.cancelledPosted = true;
+  if (Array.isArray(days)) {
+    const ids = days.filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (ids.length > 0) record.days = ids;
+  }
   return record;
 }
 
@@ -114,6 +128,73 @@ export async function getThreadRecords(keys: string[]): Promise<Map<string, Thre
     console.error("[discord] Redis getThreadRecords failed:", error);
   }
   return result;
+}
+
+/* --- Multi-day pointers (PRD 017, R2) ---------------------------------- */
+
+const pointerKey = (eventId: string) => `discord-thread-group:${eventId}`;
+/** A merge can leave a pointer at a key that itself points on (PRD 017, R6). */
+const MAX_POINTER_HOPS = 3;
+
+function pointerValue(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return text ? text : null;
+}
+
+/**
+ * The key whose record holds each key's thread: the multi-day owner a day
+ * points at, or the key itself. Best effort: on a Redis error, keys map to
+ * themselves.
+ */
+export async function resolveThreadKeys(keys: string[]): Promise<Map<string, string>> {
+  const result = new Map(keys.map((key) => [key, key]));
+  const redis = getRedis();
+  if (!redis || keys.length === 0) return result;
+  try {
+    let pending = [...new Set(keys)];
+    for (let hop = 0; hop < MAX_POINTER_HOPS && pending.length > 0; hop++) {
+      const current = [...new Set(pending.map((key) => result.get(key)!))];
+      const values = await redis.mget<unknown[]>(...current.map(pointerKey));
+      const next = new Map<string, string>();
+      current.forEach((key, i) => {
+        const target = pointerValue(values[i]);
+        if (target && target !== key) next.set(key, target);
+      });
+      pending = pending.filter((key) => next.has(result.get(key)!));
+      for (const key of pending) result.set(key, next.get(result.get(key)!)!);
+    }
+  } catch (error) {
+    console.error("[discord] Redis resolveThreadKeys failed:", error);
+  }
+  return result;
+}
+
+export async function resolveThreadKey(key: string): Promise<string> {
+  return (await resolveThreadKeys([key])).get(key) ?? key;
+}
+
+/** Thread records for `keys`, following multi-day pointers, keyed by the given key. */
+export async function getThreadRecordsFollowing(
+  keys: string[],
+): Promise<Map<string, { key: string; record: ThreadRecord }>> {
+  const owners = await resolveThreadKeys(keys);
+  const records = await getThreadRecords([...new Set(owners.values())]);
+  const result = new Map<string, { key: string; record: ThreadRecord }>();
+  for (const [key, owner] of owners) {
+    const record = records.get(owner);
+    if (record) result.set(key, { key: owner, record });
+  }
+  return result;
+}
+
+/** Points each of `eventIds` (other than the owner) at the owner's thread (PRD 017, R2.2). */
+export async function setThreadPointers(ownerKey: string, eventIds: string[]): Promise<void> {
+  const redis = getRedis();
+  if (!redis) return;
+  for (const id of new Set(eventIds)) {
+    if (id !== ownerKey) await redis.set(pointerKey(id), ownerKey);
+  }
 }
 
 /**
@@ -153,7 +234,7 @@ export async function replaceThreadRecord(
  * merged record, or null if the record is gone or names another thread.
  */
 export type ThreadRecordPatch = Partial<
-  Pick<ThreadRecord, "messageId" | "contentHash" | "eventSignature" | "cancelledPosted">
+  Pick<ThreadRecord, "messageId" | "contentHash" | "eventSignature" | "cancelledPosted" | "days">
 >;
 
 export async function updateThreadRecord(
@@ -261,12 +342,12 @@ export async function saveThreadUrlOnEvent(eventId: string, url: string): Promis
 
 /* --- Thread creation with a lock (R2.1–R2.3, R2.5) ---------------------- */
 
-async function createThread(key: string, event: GoogleEvent): Promise<ThreadRecord> {
+async function createThread(key: string, event: GoogleEvent, name?: string): Promise<ThreadRecord> {
   const channelId = memberEnv.discordEventsChannelId();
   const guildId = memberEnv.discordGuildId();
   if (!channelId || !guildId) throw new Error("Discord channel is not configured");
 
-  const thread: DiscordChannel = await createPublicThread(channelId, event.summary ?? "");
+  const thread: DiscordChannel = await createPublicThread(channelId, name ?? event.summary ?? "");
   const record: ThreadRecord = {
     threadId: thread.id,
     url: channelUrl(guildId, thread.id),
@@ -302,10 +383,14 @@ async function waitForRecord(key: string): Promise<ThreadRecord | null> {
  * request holds the lock and doesn't finish in time, or when creation fails;
  * the next Yes/Maybe RSVP tries again (R2.2, R2.5).
  */
-export async function ensureEventThread(event: GoogleEvent): Promise<ThreadRecord | null> {
+export async function ensureEventThread(
+  event: GoogleEvent,
+  /** Multi-day days use their own ID and the base title (PRD 017, R3). */
+  options: { key?: string; name?: string } = {},
+): Promise<ThreadRecord | null> {
   const redis = getRedis();
   if (!redis || !memberEnv.discordEnabled()) return null;
-  const key = seriesKey(event);
+  const key = options.key ?? seriesKey(event);
 
   const existing = await getThreadRecord(key);
   if (existing) return existing;
@@ -316,7 +401,7 @@ export async function ensureEventThread(event: GoogleEvent): Promise<ThreadRecor
 
   try {
     // Someone may have finished between our first check and taking the lock.
-    return (await getThreadRecord(key)) ?? (await createThread(key, event));
+    return (await getThreadRecord(key)) ?? (await createThread(key, event, options.name));
   } catch (error) {
     console.error(`[discord] creating thread for ${key} failed:`, error);
     return null;
