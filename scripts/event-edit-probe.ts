@@ -95,6 +95,12 @@ const folderId =
 const imagePath =
   process.env.EVENT_EDIT_PROBE_IMAGE?.trim() || "src/content/images/ghostbusters-car.jpg";
 
+if (!process.stdin.isTTY) {
+  fail(
+    "The probe pauses for you to answer an invitation and check inboxes, so it needs an\n" +
+      "  interactive terminal. Run `npm run probe:event-edit` in your own terminal window.",
+  );
+}
 if (!calendarId) fail("Set INVITE_PROBE_CALENDAR_ID to the test calendar's ID.");
 if (!responder || !apiGuest) fail("Set INVITE_PROBE_ACCOUNTS to at least two test addresses.");
 if (!bystander) fail("Set INVITE_PROBE_BYSTANDER to another test address.");

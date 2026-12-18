@@ -9,9 +9,14 @@
  * problem instead.
  */
 
-/** Refreshes only the token line, so local-only settings in .env.local survive. */
+/**
+ * Refreshes only the token line, so local-only settings in .env.local survive
+ * (`vercel env pull .env.local` would replace the whole file).
+ */
 export const REFRESH_COMMAND =
   "vercel env pull .vercel/.env.oidc --yes && sed -i '' '/^VERCEL_OIDC_TOKEN=/d' .env.local && " +
+  // Without a final newline, the token would be glued onto the last setting.
+  `{ [ -z "$(tail -c1 .env.local)" ] || echo >> .env.local; } && ` +
   "grep '^VERCEL_OIDC_TOKEN=' .vercel/.env.oidc >> .env.local && rm .vercel/.env.oidc";
 
 /** Seconds since the epoch when the token expires, or null if it can't be read. */
