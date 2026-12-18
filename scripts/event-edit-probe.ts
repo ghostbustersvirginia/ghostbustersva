@@ -26,6 +26,7 @@ import { memberEnv } from "../src/lib/member-calendar/server/env";
 import { getGoogleAccessToken, SCOPES } from "../src/lib/member-calendar/server/google-auth";
 import { downloadDriveFile, getDriveFileMeta } from "../src/lib/member-calendar/server/google-api";
 import { heroAttachment } from "../src/lib/member-calendar/server/logic";
+import { oidcTokenProblem } from "./lib/oidc-token";
 
 type ResponseStatus = "accepted" | "tentative" | "declined" | "needsAction";
 
@@ -106,6 +107,9 @@ if (production && calendarId.toLowerCase() === production) {
 if (memberEnv.accessMode() !== "delegated") {
   fail("Editing as calendar-automation@ needs GOOGLE_ACCESS_MODE=delegated.");
 }
+// The run pauses for inbox checks, so the token needs to last a while.
+const tokenProblem = oidcTokenProblem(30);
+if (tokenProblem) fail(tokenProblem);
 const forbidden = new Set(
   [memberEnv.delegatedUser(), ...memberEnv.groupAddresses()].map((e) => e.toLowerCase()),
 );
