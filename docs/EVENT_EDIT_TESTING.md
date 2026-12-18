@@ -11,18 +11,29 @@ PRD 018's "Phase 0 results".
 
 ## 1. Google Admin console
 
-- [ ] **Delegation scope:** Admin console → Security → Access and data control → API
-      controls → Domain-wide delegation → the site's client
-      (`gbva-calendar-proxy` service account). Add
-      `https://www.googleapis.com/auth/drive.file` to its scopes, keeping the existing
-      calendar, groups and sheets scopes. The full list, comma-separated:
+You need a Workspace super admin account.
+
+- [ ] **Open delegation:** [admin.google.com](https://admin.google.com) → Security → Access
+      and data control → API controls → **Manage Domain Wide Delegation**.
+- [ ] **Find the site's client.** Clients are listed by numeric Client ID. The site's is
+      the **Unique ID** of the `gbva-calendar-proxy` service account: Google Cloud console
+      → `gbva-site` project → IAM & Admin → Service accounts → `gbva-calendar-proxy`.
+- [ ] **Add the scope.** Hover over the client's row → **Edit**, and add this to the end of
+      the existing list, after a comma:
 
   ```
-  https://www.googleapis.com/auth/calendar.events,https://www.googleapis.com/auth/spreadsheets,https://www.googleapis.com/auth/drive.file
+  https://www.googleapis.com/auth/drive.file
   ```
 
-  (Add any other scopes the client already has; don't remove them.) Changes can take a
-  few minutes to apply.
+  Saving replaces the whole list, so **keep every scope that's already there**. Removing
+  one breaks whatever uses it (`calendar.events` for RSVPs, `spreadsheets` for access
+  requests). Click **Authorize**.
+
+- [ ] Changes usually apply within a few minutes, sometimes longer. If check 6 fails with
+      `unauthorized_client` or a 403, wait and run the probe again.
+
+Nothing changes in Google Cloud: the Drive API is already enabled, because the image proxy
+uses it.
 
 ## 2. The image folder
 
