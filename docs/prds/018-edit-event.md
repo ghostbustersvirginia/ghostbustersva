@@ -281,6 +281,22 @@ Each phase is one PR (or one commit on this branch), with `npm run check` passin
 - R8 setup in the Admin console and Drive; env vars in Vercel and `.env.local`.
 - Record the results in a "Phase 0 results" table here, like PRD 013.
 
+**Progress:**
+
+- [x] `scripts/event-edit-probe.ts` and `npm run probe:event-edit`, with the steps and
+      checklist in [`docs/EVENT_EDIT_TESTING.md`](../EVENT_EDIT_TESTING.md). It reuses
+      PRD 012's test calendar and accounts.
+- [x] `env.ts`: `eventEditorsGroup()` and `eventImagesFolderId()`. `google-auth.ts`:
+      `SCOPES.driveFile`, delegated as `calendar-automation@`.
+- [ ] Admin console: `drive.file` added to the delegation client (R8.2).
+- [ ] Drive: `calendar-automation@` can add files to the image folder (R8.3).
+- [ ] `EVENT_IMAGES_FOLDER_ID` in `.env.local`, and in Vercel (Production and Preview).
+- [ ] Probe run, and the results recorded below.
+
+### Phase 0 results
+
+Not run yet.
+
 ### Phase 1: Editor permission
 
 - `env.ts`: `eventEditorsGroup()`, `eventImagesFolderId()`.

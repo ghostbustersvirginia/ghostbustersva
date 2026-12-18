@@ -1,0 +1,103 @@
+# Event Edit Testing (PRD 018, Phase 0)
+
+Before the site lets editors change events, this test confirms how Google Calendar and
+Drive behave when the site edits an event as `calendar-automation@`. It runs against the
+**test calendar** from PRD 012, never the real GBVA Events calendar.
+
+The script, `scripts/event-edit-probe.ts`, uses the site's own Google credentials. Most
+checks are automatic and print ✔ or ✖. The few that need someone to look at an inbox or a
+calendar pause and ask what you saw. At the end it prints a results table to copy into
+PRD 018's "Phase 0 results".
+
+## 1. Google Admin console
+
+- [ ] **Delegation scope:** Admin console → Security → Access and data control → API
+      controls → Domain-wide delegation → the site's client
+      (`gbva-calendar-proxy` service account). Add
+      `https://www.googleapis.com/auth/drive.file` to its scopes, keeping the existing
+      calendar, groups and sheets scopes. The full list, comma-separated:
+
+  ```
+  https://www.googleapis.com/auth/calendar.events,https://www.googleapis.com/auth/spreadsheets,https://www.googleapis.com/auth/drive.file
+  ```
+
+  (Add any other scopes the client already has; don't remove them.) Changes can take a
+  few minutes to apply.
+
+## 2. The image folder
+
+This is the shared GBVA folder organizers already attach event images from (PRD 009).
+
+- [ ] Give `calendar-automation@ghostbustersva.com` **Contributor** access (if the folder
+      is in a shared drive) or **Editor** access (if it's in someone's My Drive).
+- [ ] Leave the service account's **Viewer** access as it is. The image proxy reads
+      uploads through it.
+- [ ] Copy the folder's ID: the last part of its URL,
+      `https://drive.google.com/drive/folders/<ID>`.
+
+## 3. Test accounts
+
+The probe reuses the PRD 012 setup (`docs/CALENDAR_INVITE_TESTING.md`): the test calendar,
+`INVITE_PROBE_ACCOUNTS` and `INVITE_PROBE_BYSTANDER`. It uses the first two accounts:
+
+| Account                    | Role in the probe                                                    |
+| -------------------------- | -------------------------------------------------------------------- |
+| `INVITE_PROBE_ACCOUNTS` #1 | Gets an invitation and **answers Yes in Google** when the probe asks |
+| `INVITE_PROBE_ACCOUNTS` #2 | Maybe, set by the API, as site RSVPs are                             |
+| `INVITE_PROBE_BYSTANDER`   | Yes, set by the API; watched for unexpected emails                   |
+
+Have the first account signed in somewhere, so you can answer its invitation during the
+run.
+
+## 4. Configure and run
+
+Add to `.env.local`:
+
+```bash
+EVENT_IMAGES_FOLDER_ID=<the image folder ID>
+# Optional: a separate folder for the test, and your own test image (JPEG or PNG)
+# EVENT_EDIT_PROBE_FOLDER_ID=<folder ID>
+# EVENT_EDIT_PROBE_IMAGE=/path/to/image.jpg
+```
+
+`.env.local` also needs the site's usual Google settings, including
+`GOOGLE_ACCESS_MODE=delegated`. If it uses Vercel OIDC rather than a key, refresh the token
+first with `vercel env pull .env.local` (it lasts about 12 hours).
+
+```bash
+npm run probe:event-edit
+```
+
+## 5. What it checks
+
+| Check | What                                                                         | How       |
+| ----- | ---------------------------------------------------------------------------- | --------- |
+| 1     | Moving an event's time with `sendUpdates=none` keeps every response          | Automatic |
+| 2     | Nobody gets an email about the time change                                   | You look  |
+| 3     | The guest who answered in Google still sees Yes, at the new time             | You look  |
+| 4     | Title, location and description edits leave guests and responses alone       | Automatic |
+| 5     | A PATCH with an out-of-date ETag is refused with 412                         | Automatic |
+| 6     | `calendar-automation@` can upload into the image folder                      | Automatic |
+| 7     | The upload becomes the hero, with an existing attachment kept after it       | Automatic |
+| 8     | Attaching leaves responses alone                                             | Automatic |
+| 9     | The service account can read the upload, as the image proxy does             | Automatic |
+| 9b    | Guests see the attachments in Google Calendar                                | You look  |
+| 10    | Removing the hero keeps the other attachment                                 | Automatic |
+| 11    | A series location change reaches every week except one with its own location | Automatic |
+| 12    | That overridden week still takes the series' new title                       | Automatic |
+| 13    | `calendar-automation@` can delete the files it uploaded (at cleanup)         | Automatic |
+
+Check 1 is the gate: if responses aren't kept, time editing doesn't ship (PRD 018, R5.2).
+Check 12 is informational. It tells us what a series save does to overridden weeks, for
+the save result's wording (R4.6).
+
+## 6. Troubleshooting
+
+- **403 on upload (check 6):** the `drive.file` scope isn't in the delegation client yet,
+  or `calendar-automation@` can't add files to the folder.
+- **`unauthorized_client` from the token exchange:** the scope list in the Admin console
+  doesn't include every scope the script asks for. Check for typos and wait a few minutes.
+- **Check 9 fails with 404:** the service account can't see the folder. Check its Viewer
+  share (PRD 009 setup).
+- **Leftovers:** if you skip cleanup, test events and files contain `[PRD 018 test]` in
+  their names.

@@ -88,6 +88,11 @@ export const memberEnv = {
   membershipWorksheet: () => read("MEMBERSHIP_WORKSHEET") ?? "Membership",
   /** Where access requests are emailed (default: the organizers group). */
   officersEmail: () => read("OFFICERS_EMAIL") ?? memberEnv.organizersGroup(),
+  /* Event editing (PRD 018). */
+  /** Who may edit events from the calendar (default: the organizers group). */
+  eventEditorsGroup: () => read("GBVA_EVENT_EDITORS_GROUP") ?? memberEnv.organizersGroup(),
+  /** The shared Drive folder hero images are uploaded to. Image editing is off without it. */
+  eventImagesFolderId: () => read("EVENT_IMAGES_FOLDER_ID"),
   siteOrigin: (): string => {
     // import.meta.env only exists under Astro/Vite, not in scripts run by plain Node.
     const site = read("SITE_URL") ?? import.meta.env?.SITE ?? "";
