@@ -37,18 +37,38 @@ export function isAllowedOrigin(request: Request): boolean {
 export interface MembershipResult {
   isMember: boolean;
   isOrganizer: boolean;
+  /** In GBVA_EVENT_EDITORS_GROUP (PRD 018, R1). */
+  canEditEvents: boolean;
+}
+
+/** A failed lookup counts as "not in the group", and is logged. */
+function optionalGroupCheck(group: string, email: string, label: string): Promise<boolean> {
+  return isGroupMember(group, email).catch((error) => {
+    console.error(`[member-calendar] ${label} check failed:`, error);
+    return false;
+  });
+}
+
+/**
+ * Whether `email` is an event editor, checked live. With the default editors
+ * group (the organizers group) that's one lookup, shared with the officer check.
+ */
+function editorCheck(email: string, isOrganizer: Promise<boolean>): Promise<boolean> {
+  const editors = memberEnv.eventEditorsGroup();
+  return editors.toLowerCase() === memberEnv.organizersGroup().toLowerCase()
+    ? isOrganizer
+    : optionalGroupCheck(editors, email, "event editor");
 }
 
 export async function checkMembership(email: string): Promise<MembershipResult> {
-  const [isMember, isOrganizer] = await Promise.all([
+  const organizer = optionalGroupCheck(memberEnv.organizersGroup(), email, "organizer");
+  const [isMember, isOrganizer, canEditEvents] = await Promise.all([
     isGroupMember(memberEnv.membersGroup(), email),
-    isGroupMember(memberEnv.organizersGroup(), email).catch((error) => {
-      console.error("[member-calendar] organizer check failed:", error);
-      return false;
-    }),
+    organizer,
+    editorCheck(email, organizer),
   ]);
   // Officers count as members even if they aren't in all-members@.
-  return { isMember: isMember || isOrganizer, isOrganizer };
+  return { isMember: isMember || isOrganizer, isOrganizer, canEditEvents };
 }
 
 export type SessionCheck =
@@ -80,12 +100,44 @@ export async function requireMember(
         }),
       };
     }
-    session = { ...session, isOrganizer: membership.isOrganizer, checkedAt: Date.now() };
+    session = {
+      ...session,
+      isOrganizer: membership.isOrganizer,
+      canEditEvents: membership.canEditEvents,
+      checkedAt: Date.now(),
+    };
     setCookie = sessionCookieHeader(session, secret, request);
   }
 
   if (options.organizer && !session.isOrganizer) {
     return { ok: false, response: apiError("forbidden", 403) };
+  }
+  return { ok: true, session, setCookie };
+}
+
+/**
+ * For routes that change events (PRD 018, R1.4): a member whose editors-group
+ * membership is checked live on every call, not taken from the cookie. If the
+ * answer differs from the cookie, the cookie is updated so the UI follows.
+ */
+export async function requireEventEditor(request: Request): Promise<SessionCheck> {
+  const check = await requireMember(request);
+  if (!check.ok) return check;
+  const { email } = check.session;
+  const editors = memberEnv.eventEditorsGroup();
+  // Unlike the sign-in check, a failed lookup refuses the save rather than
+  // being logged and ignored: the caller gets a 502 from serverError.
+  const canEditEvents = await isGroupMember(editors, email);
+  if (canEditEvents === check.session.canEditEvents) {
+    return canEditEvents ? check : { ok: false, response: apiError("forbidden", 403) };
+  }
+  const session = { ...check.session, canEditEvents };
+  const setCookie = sessionCookieHeader(session, memberEnv.sessionSecret(), request);
+  if (!canEditEvents) {
+    return {
+      ok: false,
+      response: apiError("forbidden", 403, undefined, { "Set-Cookie": setCookie }),
+    };
   }
   return { ok: true, session, setCookie };
 }

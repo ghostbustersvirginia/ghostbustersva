@@ -43,7 +43,13 @@ export const memberEnv = {
   membersGroup: () => read("GBVA_MEMBERS_GROUP") ?? "all-members@ghostbustersva.com",
   organizersGroup: () => read("GBVA_ORGANIZERS_GROUP") ?? "officers@ghostbustersva.com",
   /** Group addresses that may be invited as guests but are not people. */
-  groupAddresses: (): string[] => [memberEnv.membersGroup(), memberEnv.organizersGroup()],
+  groupAddresses: (): string[] => [
+    ...new Set([
+      memberEnv.membersGroup(),
+      memberEnv.organizersGroup(),
+      memberEnv.eventEditorsGroup(),
+    ]),
+  ],
   accessMode: (): AccessMode =>
     read("GOOGLE_ACCESS_MODE") === "delegated" ? "delegated" : "direct",
   delegatedUser: () => read("GOOGLE_DELEGATED_USER") ?? "calendar-automation@ghostbustersva.com",
@@ -88,6 +94,11 @@ export const memberEnv = {
   membershipWorksheet: () => read("MEMBERSHIP_WORKSHEET") ?? "Membership",
   /** Where access requests are emailed (default: the organizers group). */
   officersEmail: () => read("OFFICERS_EMAIL") ?? memberEnv.organizersGroup(),
+  /* Event editing (PRD 018). */
+  /** Who may edit events from the calendar (default: the organizers group). */
+  eventEditorsGroup: () => read("GBVA_EVENT_EDITORS_GROUP") ?? memberEnv.organizersGroup(),
+  /** The shared Drive folder hero images are uploaded to. Image editing is off without it. */
+  eventImagesFolderId: () => read("EVENT_IMAGES_FOLDER_ID"),
   siteOrigin: (): string => {
     // import.meta.env only exists under Astro/Vite, not in scripts run by plain Node.
     const site = read("SITE_URL") ?? import.meta.env?.SITE ?? "";
