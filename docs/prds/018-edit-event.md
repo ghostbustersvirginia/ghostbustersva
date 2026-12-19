@@ -1,6 +1,6 @@
 # PRD 018: Edit Events on the Member Calendar
 
-**Status:** draft
+**Status:** in progress (phase 1)
 **Author:** Jonathan Cook
 **Date:** 2026-12-18
 
@@ -126,7 +126,9 @@ remove the hero image.
    Nothing is uploaded until then.
 7. **Recurring events:** when the open event is an occurrence of a series, Save first asks
    which events to change: **This event** or **All events in the series**. "All events" is
-   disabled, with a short reason, when the date or time changed.
+   disabled, with a short reason, when the date or time changed. When some occurrences
+   have their own value for a changed field, "All events" says so: "2 weeks have their
+   own location. Saving to all events replaces it." (R4.6).
 8. **Unsaved changes:** Cancel, Escape, the close button and a backdrop click all ask
    "Discard your changes?" inside the dialog, with **Keep editing** and **Discard**.
    This is an inline prompt, never `window.confirm`. With no changes they act at once.
@@ -162,9 +164,12 @@ optional `image` file part.
    re-reads, re-runs the conflict check, and retries, up to 3 times. When the date or time
    changed, a second `PATCH` puts back the responses Google cleared (R5.2).
 6. **Scope:** `single` patches the event (an occurrence or a one-off). `series` patches
-   the series master. Occurrences that already have their own value for a field keep it.
-   That's how Google works, and the save result says how many occurrences kept their own
-   value.
+   the series master. Google then gives every occurrence the master's new value for each
+   changed field, replacing values occurrences had of their own (phase 0, check 11). Fields
+   that weren't changed keep their own values. That's what Google Calendar's own "All
+   events" does, so the site does the same, and warns first (R3.7). The dialog learns
+   which occurrences have their own values from the event's instances, read when the
+   series choice opens.
 7. **Description:** sanitized with the display allowlist before saving, so what's saved
    is exactly what members see.
 8. **Image, set:**
@@ -191,7 +196,8 @@ optional `image` file part.
 9. **Image, remove:** the hero attachment is removed from the event, and other attachments
    are kept. The Drive file is left alone.
 10. **Response:** the event normalized for the editor (as the RSVP endpoint does), the
-    number of occurrences that kept their own values (R4.6), and the notify result (R6).
+    number of occurrences whose own values were replaced (R4.6), and the notify result
+    (R6).
 11. **The editor's own banner:** if the editor has an RSVP, their stored fingerprint is
     updated, so they don't see "Changed since you RSVP'd" for their own edit. Everyone
     else who RSVP'd does (R5.4).
@@ -302,8 +308,8 @@ Each phase is one PR (or one commit on this branch), with `npm run check` passin
   3. uploads a JPEG to the folder as `calendar-automation@`, attaches it first, checks that
      the service account can read it (the image proxy's path), then removes it and trashes
      the file;
-  4. patches a series master's location, and checks that an overridden occurrence keeps its
-     own value.
+  4. patches a series master's location, and checks what happens to an occurrence with its
+     own location. It's replaced (R4.6).
 - R8 setup in the Admin console and Drive; env vars in Vercel and `.env.local`.
 - Record the results in a "Phase 0 results" table here, like PRD 013.
 
@@ -314,24 +320,44 @@ Each phase is one PR (or one commit on this branch), with `npm run check` passin
       PRD 012's test calendar and accounts.
 - [x] `env.ts`: `eventEditorsGroup()` and `eventImagesFolderId()`. `google-auth.ts`:
       `SCOPES.driveFile`, delegated as `calendar-automation@`.
-- [ ] Admin console: `drive.file` added to the delegation client (R8.2).
-- [ ] Drive: `calendar-automation@` can add files to the image folder (R8.3).
-- [ ] `EVENT_IMAGES_FOLDER_ID` in `.env.local`, and in Vercel (Production and Preview).
-- [ ] Probe run, and the results recorded below.
+- [x] Admin console: `drive.file` added to the delegation client (R8.2).
+- [x] Drive: `calendar-automation@` can add files to the image folder (R8.3).
+- [x] `EVENT_IMAGES_FOLDER_ID` in `.env.local`, and in Vercel (Development, Preview and
+      Production).
+- [x] Probe run, and the results recorded below.
 
 ### Phase 0 results
 
-First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the next run.
+Run on 2026-12-19 against "GBVA Events (test)", acting as `calendar-automation@`. Guests:
+the responder (answered Yes in Google), the API guest (Maybe, set by the API) and the
+bystander (Yes, set by the API).
 
-| Check | Question                                                        | Result                                                                                                                                                   |
-| ----- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Does every guest keep their response after a time change?       | ✖ No. Every response went to `needsAction`, both Google-made and API-made. `sequence` went from 0 to 1.                                                  |
-| 1x    | Which edits clear responses? (throwaway events, no invitations) | Moving the time, even an hour on the same day, clears them. A location change doesn't.                                                                   |
-| 1y    | Can one `PATCH` avoid it?                                       | ✖ No. Sending `attendees` with their responses, or the old `sequence`, in the same `PATCH` still clears them.                                            |
-| 1z    | Does a second `PATCH` with the old responses bring them back?   | ✔ Yes, for API-made responses (Maybe and Yes). The probe's check 1b tests a Google-made Yes.                                                             |
-| 6     | Can `calendar-automation@` upload into the image folder?        | ✔ Yes.                                                                                                                                                   |
-| 9b    | Can guests open the attachments in Google Calendar?             | ✖ No. Uploads are shared only through the folder, which guests aren't in. Link sharing works (tested on the trashed upload), so the site adds it (R4.8). |
-| 13    | Can `calendar-automation@` delete the files it uploaded?        | ✖ No: the folder is in a shared drive, where it's a Contributor (`canDelete: false`, 404). Trashing works, so the site and the probe trash.              |
+| Check | Question                                                                   | Result                                                                                                      |
+| ----- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 1     | Does Google clear responses when the time moves?                           | ✔ Yes: all three went to `needsAction`. Expected; R5.2 restores them.                                       |
+| 1b    | After the restore, does every guest have their response from before?       | ✔ Yes: responder Yes, API guest Maybe, bystander Yes.                                                       |
+| 2     | Did any guest get an email about the time change or the restore?           | ✔ No.                                                                                                       |
+| 3     | Does the responder's calendar show the new time, still as Yes?             | ✔ Yes, without asking again.                                                                                |
+| 4     | Do title, location and description edits leave guests and responses alone? | ✔ Yes.                                                                                                      |
+| 5     | Is a PATCH with an out-of-date ETag refused with 412?                      | ✔ Yes.                                                                                                      |
+| 6     | Can `calendar-automation@` upload into the image folder?                   | ✔ Yes.                                                                                                      |
+| 6b    | Can it make the upload viewable by anyone with the link?                   | ✔ Yes.                                                                                                      |
+| 7     | Is the upload the hero, with the other attachment kept after it?           | ✔ Yes.                                                                                                      |
+| 8     | Does attaching leave responses alone?                                      | ✔ Yes.                                                                                                      |
+| 9     | Can the service account read the upload (the image proxy's path)?          | ✔ Yes (JPEG, 169,103 bytes).                                                                                |
+| 9b    | Can a guest see the attachments in Google Calendar and open the image?     | ✔ Yes, with link sharing (6b). Before it, guests couldn't open the image.                                   |
+| 10    | Does removing the hero keep the other attachment?                          | ✔ Yes.                                                                                                      |
+| 11    | Does a series location change skip a week with its own location?           | ✖ No: every week, including the overridden one, got the new location. R4.6 now replaces and warns.          |
+| 12    | Does that overridden week still take the series' new title?                | ✔ Yes.                                                                                                      |
+| 13    | Can `calendar-automation@` trash the files it uploaded?                    | ✔ Yes. It can't delete them: in the shared drive it's a Contributor (`canDelete: false`; DELETE gives 404). |
+
+Earlier runs and throwaway events (no invitations) found:
+
+- Moving the time, even an hour on the same day, raises `sequence` and clears every
+  response. A location change doesn't.
+- One `PATCH` can't avoid it: sending `attendees` with their responses, or the old
+  `sequence`, still clears them. A second `PATCH` brings them back (R5.2).
+- Without link sharing, guests saw the image attachment but couldn't open it (R4.8).
 
 ### Phase 1: Editor permission
 
@@ -431,28 +457,29 @@ First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the n
 | Link-shared images can be opened by anyone who has the link                         | Only cover images the site uploads, never the folder; not discoverable in search (D13).                                     |
 | `document.execCommand` (bold, italic, lists) is deprecated                          | It still works in every current browser; output is re-sanitized on save. Swap for a tiny editor library later if it breaks. |
 | Rich text round trip drops formatting organizers added in Google (headings, colors) | Sanitized on save to the display allowlist; the editor warns before the first save that drops something (R2).               |
-| A series save doesn't reach occurrences with their own value                        | Result reports how many kept their own values (R4.6).                                                                       |
+| A series save replaces occurrences' own values for the changed fields               | The dialog says how many before saving (R3.7, R4.6).                                                                        |
 | Service accounts can't own Drive files outside shared drives                        | Uploads run as `calendar-automation@` (R4.8), not as the service account.                                                   |
 | Busy events (many RSVPs) change ETag often                                          | Conflict check compares only edited fields; retry on 412 (R4.4, R4.5).                                                      |
 | A silent save still posts a Discord notice                                          | Intended (D1): Discord is where members already expect change notices, and Google edits post them too.                      |
 
 ## Decisions
 
-| #   | Topic          | Decision                                                                                                                                      |
-| --- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Notifications  | Save sends no email. Discord notices stay automatic. "Save and notify" also emails people with Yes or Maybe, never groups.                    |
-| D2  | Notify channel | The site sends the email through Resend, because Google's `sendUpdates` emails every guest or none, including invited groups.                 |
-| D3  | Recurring      | This event, or the whole series for everything but date and time. No "this and following".                                                    |
-| D4  | Editors        | `GBVA_EVENT_EDITORS_GROUP`, defaulting to the organizers group, checked live on every save.                                                   |
-| D5  | Description    | Light rich text, edited in place, sanitized to the display allowlist on save.                                                                 |
-| D6  | Edit in place  | Real form controls styled in place. `contenteditable` only for the description. A nested dialog for the image.                                |
-| D7  | Conflicts      | Compare only the edited fields with what the editor started from; don't fail on unrelated changes such as RSVPs.                              |
-| D8  | Image storage  | Uploaded to the existing shared image folder as `calendar-automation@` (`drive.file`). Replaced or removed images stay in Drive.              |
-| D9  | Upload size    | Shrunk in the browser to at most 2400 px and 4 MB. Sent in the save request, not uploaded on pick, so a cancelled edit leaves nothing behind. |
-| D10 | Banner         | "Changed since you RSVP'd" stays for other members, but not for the editor's own edit.                                                        |
-| D11 | Audit          | A capped Redis list of who changed which fields, without values.                                                                              |
-| D12 | Time moves     | Google clears responses when the time moves. The site puts them back with a second silent save, rather than asking everyone to RSVP again.    |
-| D13 | Image sharing  | Each uploaded hero is viewable by anyone with the link, so guests with personal accounts can open it in Google Calendar.                      |
+| #   | Topic            | Decision                                                                                                                                      |
+| --- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Notifications    | Save sends no email. Discord notices stay automatic. "Save and notify" also emails people with Yes or Maybe, never groups.                    |
+| D2  | Notify channel   | The site sends the email through Resend, because Google's `sendUpdates` emails every guest or none, including invited groups.                 |
+| D3  | Recurring        | This event, or the whole series for everything but date and time. No "this and following".                                                    |
+| D4  | Editors          | `GBVA_EVENT_EDITORS_GROUP`, defaulting to the organizers group, checked live on every save.                                                   |
+| D5  | Description      | Light rich text, edited in place, sanitized to the display allowlist on save.                                                                 |
+| D6  | Edit in place    | Real form controls styled in place. `contenteditable` only for the description. A nested dialog for the image.                                |
+| D7  | Conflicts        | Compare only the edited fields with what the editor started from; don't fail on unrelated changes such as RSVPs.                              |
+| D8  | Image storage    | Uploaded to the existing shared image folder as `calendar-automation@` (`drive.file`). Replaced or removed images stay in Drive.              |
+| D9  | Upload size      | Shrunk in the browser to at most 2400 px and 4 MB. Sent in the save request, not uploaded on pick, so a cancelled edit leaves nothing behind. |
+| D10 | Banner           | "Changed since you RSVP'd" stays for other members, but not for the editor's own edit.                                                        |
+| D11 | Audit            | A capped Redis list of who changed which fields, without values.                                                                              |
+| D12 | Time moves       | Google clears responses when the time moves. The site puts them back with a second silent save, rather than asking everyone to RSVP again.    |
+| D13 | Image sharing    | Each uploaded hero is viewable by anyone with the link, so guests with personal accounts can open it in Google Calendar.                      |
+| D14 | Series overrides | A series save replaces occurrences' own values for the changed fields, as Google does; the dialog warns first.                                |
 
 ## Acceptance Criteria
 
@@ -466,7 +493,8 @@ First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the n
       unanswered guest.
 - [ ] Adding, replacing and removing an image works. Other attachments stay. The new image
       shows in the list, dialog and hover card.
-- [ ] A series save changes the title for every occurrence. A date or time change offers
+- [ ] A series save changes the title for every occurrence, after warning about any that
+      had their own. A date or time change offers
       only "This event".
 - [ ] If another editor changes the same field first, the save is refused with a clear
       message. An RSVP arriving meanwhile doesn't block the save.

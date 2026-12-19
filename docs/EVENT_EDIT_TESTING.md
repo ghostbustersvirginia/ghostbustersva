@@ -89,30 +89,31 @@ npm run probe:event-edit
 
 ## 5. What it checks
 
-| Check | What                                                                         | How       |
-| ----- | ---------------------------------------------------------------------------- | --------- |
-| 1     | Moving an event's time clears every response (Google does this)              | Automatic |
-| 1b    | A second silent save puts every response back                                | Automatic |
-| 2     | Nobody gets an email about the time change or the restore                    | You look  |
-| 3     | The guest who answered in Google still sees Yes, at the new time             | You look  |
-| 4     | Title, location and description edits leave guests and responses alone       | Automatic |
-| 5     | A PATCH with an out-of-date ETag is refused with 412                         | Automatic |
-| 6     | `calendar-automation@` can upload into the image folder                      | Automatic |
-| 6b    | The upload can be made viewable by anyone with the link                      | Automatic |
-| 7     | The upload becomes the hero, with an existing attachment kept after it       | Automatic |
-| 8     | Attaching leaves responses alone                                             | Automatic |
-| 9     | The service account can read the upload, as the image proxy does             | Automatic |
-| 9b    | Guests see both attachments in Google Calendar, and can open the image       | You look  |
-| 10    | Removing the hero keeps the other attachment                                 | Automatic |
-| 11    | A series location change reaches every week except one with its own location | Automatic |
-| 12    | That overridden week still takes the series' new title                       | Automatic |
-| 13    | `calendar-automation@` can trash the files it uploaded (at cleanup)          | Automatic |
+| Check | What                                                                   | How       |
+| ----- | ---------------------------------------------------------------------- | --------- |
+| 1     | Moving an event's time clears every response (Google does this)        | Automatic |
+| 1b    | A second silent save puts every response back                          | Automatic |
+| 2     | Nobody gets an email about the time change or the restore              | You look  |
+| 3     | The guest who answered in Google still sees Yes, at the new time       | You look  |
+| 4     | Title, location and description edits leave guests and responses alone | Automatic |
+| 5     | A PATCH with an out-of-date ETag is refused with 412                   | Automatic |
+| 6     | `calendar-automation@` can upload into the image folder                | Automatic |
+| 6b    | The upload can be made viewable by anyone with the link                | Automatic |
+| 7     | The upload becomes the hero, with an existing attachment kept after it | Automatic |
+| 8     | Attaching leaves responses alone                                       | Automatic |
+| 9     | The service account can read the upload, as the image proxy does       | Automatic |
+| 9b    | Guests see both attachments in Google Calendar, and can open the image | You look  |
+| 10    | Removing the hero keeps the other attachment                           | Automatic |
+| 11    | A series location change replaces every week's, even one with its own  | Automatic |
+| 12    | That overridden week still takes the series' new title                 | Automatic |
+| 13    | `calendar-automation@` can trash the files it uploaded (at cleanup)    | Automatic |
 
 Checks 1b and 3 are the gate: if the restore doesn't bring back every response, including
 the Yes given in Google, time editing doesn't ship (PRD 018, R5.2). Answer the invitation
 as the first test account when the probe asks, or 1b can't test a Google-made response.
-Check 12 is informational. It tells us what a series save does to overridden weeks, for
-the save result's wording (R4.6).
+Checks 11 and 12 record what a series save does to weeks with their own values: Google
+replaces the changed field on every week (PRD 018, R4.6). If check 11 ever fails, Google
+has changed this, and the dialog's warning (R3.7) needs another look.
 
 ## 6. Troubleshooting
 

@@ -315,11 +315,22 @@ async function pause(message: string) {
 const statuses = (event: Event) =>
   new Map((event.attendees ?? []).map((a) => [a.email.toLowerCase(), a.responseStatus]));
 
+/** Roles, not addresses, so the results table can go in the public repo. */
+function role(email: string): string {
+  return email === responder
+    ? "responder"
+    : email === apiGuest
+      ? "API guest"
+      : email === bystander
+        ? "bystander"
+        : "other";
+}
+
 function sameStatuses(before: Event, after: Event): { ok: boolean; detail: string } {
   const a = statuses(before);
   const b = statuses(after);
   const changed = [...a].filter(([email, status]) => b.get(email) !== status);
-  const detail = [...b].map(([email, status]) => `${email.split("@")[0]}=${status}`).join(", ");
+  const detail = [...b].map(([email, status]) => `${role(email)}=${status}`).join(", ");
   return { ok: changed.length === 0 && a.size === b.size, detail };
 }
 
@@ -395,7 +406,7 @@ async function timeChange(): Promise<Event> {
     kept.ok && answered,
     answered
       ? kept.detail
-      : `${kept.detail}; ${responder} hadn't answered, so a Google-made Yes wasn't tested`,
+      : `${kept.detail}; the responder hadn't answered, so a Google-made Yes wasn't tested`,
   );
 
   await pause("Wait a minute, then check every test inbox, and each guest's Google Calendar.");
@@ -405,7 +416,7 @@ async function timeChange(): Promise<Event> {
   );
   await observe(
     "3",
-    `Does ${responder}'s calendar show the new time, still as Yes, without asking again?`,
+    `Does the responder's calendar show the new time, still as Yes, without asking again?`,
   );
   return after;
 }
@@ -494,7 +505,7 @@ async function imageEdits(event: Event) {
 
   await observe(
     "9b",
-    `In ${responder}'s Google Calendar, does the event show both attachments, and can they open the image? (The flyer isn't shared, like an organizer's file; only the image should open.)`,
+    `In the responder's Google Calendar, does the event show both attachments, and can they open the image? (The flyer isn't shared, like an organizer's file; only the image should open.)`,
   );
 
   const removed = await patchOrFail(
@@ -551,9 +562,9 @@ async function seriesEdits() {
   const overridden = after.find((e) => e.id === second.id);
   check(
     "11",
-    "Do other weeks take the series' new location, while week 2 keeps its own?",
+    "Does a series location change replace week 2's own location too? (Expected: yes; R4.6 warns.)",
     others.every((e) => e.location === "Series venue B") &&
-      overridden?.location === "Override venue",
+      overridden?.location === "Series venue B",
     after.map((e) => e.location).join(" / "),
   );
   check(
