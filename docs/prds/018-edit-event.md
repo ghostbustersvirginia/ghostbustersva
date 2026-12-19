@@ -546,7 +546,7 @@ Earlier runs and throwaway events (no invitations) found:
 - Privacy policy (`page-copy/privacy.json`): the change email, and Resend's use for it.
 - Checked in Chrome on the test calendar: "Save and notify 1" on an event with one Yes
   guest; disabled with no count on an event with no one going; a plain Save sent nothing.
-  A live send through Resend hasn't been tried yet.
+  A live Save and notify on a test event with one test Yes guest reported "Saved. Emailed 1 person." and Resend accepted it (`sent=1 failed=0`).
 
 ### Phase 6: Board refresh, docs and wrap-up
 
