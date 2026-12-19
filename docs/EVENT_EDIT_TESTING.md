@@ -91,8 +91,9 @@ npm run probe:event-edit
 
 | Check | What                                                                         | How       |
 | ----- | ---------------------------------------------------------------------------- | --------- |
-| 1     | Moving an event's time with `sendUpdates=none` keeps every response          | Automatic |
-| 2     | Nobody gets an email about the time change                                   | You look  |
+| 1     | Moving an event's time clears every response (Google does this)              | Automatic |
+| 1b    | A second silent save puts every response back                                | Automatic |
+| 2     | Nobody gets an email about the time change or the restore                    | You look  |
 | 3     | The guest who answered in Google still sees Yes, at the new time             | You look  |
 | 4     | Title, location and description edits leave guests and responses alone       | Automatic |
 | 5     | A PATCH with an out-of-date ETag is refused with 412                         | Automatic |
@@ -104,9 +105,11 @@ npm run probe:event-edit
 | 10    | Removing the hero keeps the other attachment                                 | Automatic |
 | 11    | A series location change reaches every week except one with its own location | Automatic |
 | 12    | That overridden week still takes the series' new title                       | Automatic |
-| 13    | `calendar-automation@` can delete the files it uploaded (at cleanup)         | Automatic |
+| 13    | `calendar-automation@` can trash the files it uploaded (at cleanup)          | Automatic |
 
-Check 1 is the gate: if responses aren't kept, time editing doesn't ship (PRD 018, R5.2).
+Checks 1b and 3 are the gate: if the restore doesn't bring back every response, including
+the Yes given in Google, time editing doesn't ship (PRD 018, R5.2). Answer the invitation
+as the first test account when the probe asks, or 1b can't test a Google-made response.
 Check 12 is informational. It tells us what a series save does to overridden weeks, for
 the save result's wording (R4.6).
 
@@ -118,5 +121,8 @@ the save result's wording (R4.6).
   doesn't include every scope the script asks for. Check for typos and wait a few minutes.
 - **Check 9 fails with 404:** the service account can't see the folder. Check its Viewer
   share (PRD 009 setup).
+- **Files can't be deleted:** in a shared drive a Contributor can trash files but not
+  delete them, and Drive answers the delete with 404. The probe trashes them; the shared
+  drive's trash empties itself after 30 days.
 - **Leftovers:** if you skip cleanup, test events and files contain `[PRD 018 test]` in
   their names.

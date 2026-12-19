@@ -157,9 +157,10 @@ optional `image` file part.
    time and save again." It updates those fields to Google's values and keeps the
    editor's other changes.
 5. **Write:** one `PATCH` with only the changed fields, `If-Match` on the fresh ETag,
-   `sendUpdates=none`, and `supportsAttachments=true` when the image changed. It never
-   sends `attendees`. If the ETag no longer matches (often just an RSVP landing), it
-   re-reads, re-runs the conflict check, and retries, up to 3 times.
+   `sendUpdates=none`, and `supportsAttachments=true` when the image changed. It doesn't
+   send `attendees`. If the ETag no longer matches (often just an RSVP landing), it
+   re-reads, re-runs the conflict check, and retries, up to 3 times. When the date or time
+   changed, a second `PATCH` puts back the responses Google cleared (R5.2).
 6. **Scope:** `single` patches the event (an occurrence or a one-off). `series` patches
    the series master. Occurrences that already have their own value for a field keep it.
    That's how Google works, and the save result says how many occurrences kept their own
@@ -178,7 +179,8 @@ optional `image` file part.
    - The new image becomes the first attachment. Other attachments (PDFs, flyers) are
      kept in order. The previous hero is removed from the event; its Drive file is left
      alone.
-   - If the PATCH fails, the uploaded file is deleted (best effort).
+   - If the PATCH fails, the uploaded file is trashed (best effort). In a shared drive
+     `calendar-automation@` is a Contributor, which can trash files but not delete them.
 9. **Image, remove:** the hero attachment is removed from the event, and other attachments
    are kept. The Drive file is left alone.
 10. **Response:** the event normalized for the editor (as the RSVP endpoint does), the
@@ -193,11 +195,25 @@ optional `image` file part.
 
 ### R5. RSVPs are kept
 
-1. Saves never send or change `attendees` (R4.5), and never change the event's ID.
-2. Phase 0 confirms with a probe that Google keeps every `responseStatus` when the API moves
-   an event's time with `sendUpdates=none`. If it doesn't, work stops and this PRD is
-   revisited before time editing ships.
-3. Attendee snapshots aren't touched, so the sync sees no RSVP changes from an edit.
+1. Saves never add or remove guests, and never change the event's ID.
+2. **Google clears every response when the date or time moves** (phase 0). Moving the
+   time raises the event's `sequence`, and Google sets every guest to `needsAction`,
+   including answers given in Google and RSVPs the site wrote. Sending `attendees` or the
+   old `sequence` in the same `PATCH` doesn't stop it. Title, location, description and
+   attachment edits don't raise `sequence` and keep responses. So a save that changes the
+   date or time:
+   1. keeps the responses it read before the move;
+   2. after the move, sends a second `PATCH` with the full `attendees` list from the moved
+      event, putting back the old response for each guest now at `needsAction`. A guest
+      who answered in between keeps their new answer. It uses `If-Match` on the moved
+      event's ETag and `sendUpdates=none`; on 412 it re-reads and tries again, up to 3
+      times;
+   3. if the restore still fails, the save reports it (the time did move) and logs the
+      event ID, so an officer can fix it. The editor sees "The time is saved, but some
+      RSVPs couldn't be restored."
+3. The move and the restore run inside the sync lock (`withSyncLock`), so the webhook
+   sync never sees the cleared responses and doesn't post RSVP changes to Discord or
+   record late changes. Attendee snapshots aren't touched.
 4. "Changed since you RSVP'd" (PRD 008, R6) still appears for members who RSVP'd, when the
    title, time or place changes. It's shown only in the app, not sent as a notification.
 5. Multi-day events (PRD 017): an edited day stays on its thread even if its title or
@@ -269,12 +285,13 @@ Each phase is one PR (or one commit on this branch), with `npm run check` passin
 - `scripts/event-edit-probe.ts` and `npm run probe:event-edit`, after
   `scripts/calendar-invite-probe.ts`. Run it against a test event on a test calendar
   with two test guests (one Yes, one Maybe):
-  1. moves the event's time with `sendUpdates=none` and checks that both responses are
-     kept, and that no email arrived (checked by hand);
+  1. moves the event's time with `sendUpdates=none`, checks whether responses are kept, and
+     that no email arrived (checked by hand). They aren't kept, so it now also puts them
+     back with a second save and checks that (R5.2);
   2. changes title, location and description, and checks that attendees and other
      attachments are unchanged;
   3. uploads a JPEG to the folder as `calendar-automation@`, attaches it first, checks that
-     the service account can read it (the image proxy's path), then removes it and deletes
+     the service account can read it (the image proxy's path), then removes it and trashes
      the file;
   4. patches a series master's location, and checks that an overridden occurrence keeps its
      own value.
@@ -295,7 +312,16 @@ Each phase is one PR (or one commit on this branch), with `npm run check` passin
 
 ### Phase 0 results
 
-Not run yet.
+First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the next run.
+
+| Check | Question                                                        | Result                                                                                                                                      |
+| ----- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Does every guest keep their response after a time change?       | ✖ No. Every response went to `needsAction`, both Google-made and API-made. `sequence` went from 0 to 1.                                     |
+| 1x    | Which edits clear responses? (throwaway events, no invitations) | Moving the time, even an hour on the same day, clears them. A location change doesn't.                                                      |
+| 1y    | Can one `PATCH` avoid it?                                       | ✖ No. Sending `attendees` with their responses, or the old `sequence`, in the same `PATCH` still clears them.                               |
+| 1z    | Does a second `PATCH` with the old responses bring them back?   | ✔ Yes, for API-made responses (Maybe and Yes). The probe's check 1b tests a Google-made Yes.                                                |
+| 6     | Can `calendar-automation@` upload into the image folder?        | ✔ Yes.                                                                                                                                      |
+| 13    | Can `calendar-automation@` delete the files it uploaded?        | ✖ No: the folder is in a shared drive, where it's a Contributor (`canDelete: false`, 404). Trashing works, so the site and the probe trash. |
 
 ### Phase 1: Editor permission
 
@@ -321,12 +347,15 @@ Not run yet.
 - `google-api.ts`: `patchEvent(calendarId, eventId, etag, body, { supportsAttachments })`,
   always `sendUpdates=none`. Leave the existing narrow patchers in place.
 - `src/lib/member-calendar/server/event-edit-service.ts`: read → conflict check → patch with
-  412 retry (as `rsvp-service.ts` does) → fingerprint update → audit → normalize.
+  412 retry (as `rsvp-service.ts` does) → restore responses when the time moved (R5.2),
+  with the move and restore inside `withSyncLock` → fingerprint update → audit → normalize.
+- `event-edit.ts`: `restoredAttendees(before, moved)`, as the probe does.
 - `src/pages/api/calendar/event-edit.ts`: parse `multipart/form-data`, checks (R4.1), map
   errors (`409 edit_conflict`, `403 forbidden`, `404 not_found`, `413 image_too_large`).
 - Tests: `tests/member-calendar-event-edit.test.ts` for title building with prefixes and
-  aliases, all-day conversions across DST, conflict detection, patch contents (never
-  `attendees`), series validation, and the route's auth and origin checks
+  aliases, all-day conversions across DST, conflict detection, patch contents (no
+  `attendees` in the edit), the restore (only `needsAction` guests, an answer given in
+  between kept, 412 retry, failure reported), series validation, and the route's auth and origin checks
   (`tests/api-endpoints.test.ts`).
 
 ### Phase 3: Dialog edit mode (no image)
@@ -384,7 +413,9 @@ Not run yet.
 
 | Risk                                                                                | Mitigation                                                                                                                  |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Google resets responses when the time moves                                         | Phase 0 probe; stop before time editing ships if it does (R5.2).                                                            |
+| Google resets responses when the time moves                                         | Confirmed in phase 0. A second silent save restores them, inside the sync lock (R5.2, R5.3). Ship only if check 1b passes.  |
+| The restore fails after the time moved                                              | Retries on 412; otherwise the save says so and logs the event ID (R5.2).                                                    |
+| A guest answers between the move and the restore                                    | Only `needsAction` guests are restored, and `If-Match` guards the gap (R5.2).                                               |
 | `document.execCommand` (bold, italic, lists) is deprecated                          | It still works in every current browser; output is re-sanitized on save. Swap for a tiny editor library later if it breaks. |
 | Rich text round trip drops formatting organizers added in Google (headings, colors) | Sanitized on save to the display allowlist; the editor warns before the first save that drops something (R2).               |
 | A series save doesn't reach occurrences with their own value                        | Result reports how many kept their own values (R4.6).                                                                       |
@@ -407,6 +438,7 @@ Not run yet.
 | D9  | Upload size    | Shrunk in the browser to at most 2400 px and 4 MB. Sent in the save request, not uploaded on pick, so a cancelled edit leaves nothing behind. |
 | D10 | Banner         | "Changed since you RSVP'd" stays for other members, but not for the editor's own edit.                                                        |
 | D11 | Audit          | A capped Redis list of who changed which fields, without values.                                                                              |
+| D12 | Time moves     | Google clears responses when the time moves. The site puts them back with a second silent save, rather than asking everyone to RSVP again.    |
 
 ## Acceptance Criteria
 

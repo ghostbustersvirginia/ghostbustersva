@@ -33,6 +33,7 @@ type ResponseStatus = "accepted" | "tentative" | "declined" | "needsAction";
 interface Attendee {
   email: string;
   responseStatus?: ResponseStatus;
+  [field: string]: unknown;
 }
 
 interface Attachment {
@@ -192,9 +193,18 @@ function localDateTime(daysAhead: number, hour: number): string {
 
 const getEvent = (id: string) => calendar<Event>(eventUrl(id));
 
-/** The site's edit write: only the given fields, If-Match, never attendees, no emails. */
-async function patchEvent(event: Event, body: Partial<Event>, attachments = false): Promise<Raw> {
-  if ("attendees" in body) fail("The probe must never patch attendees.");
+/**
+ * The site's edit write: only the given fields, If-Match, no emails. Only
+ * restoreResponses may send attendees.
+ */
+async function patchEvent(
+  event: Event,
+  body: Partial<Event>,
+  attachments = false,
+  allowAttendees = false,
+): Promise<Raw> {
+  if ("attendees" in body && !allowAttendees)
+    fail("Only the response restore may patch attendees.");
   const query = `sendUpdates=none${attachments ? "&supportsAttachments=true" : ""}`;
   return rawFetch(eventUrl(event.id, query), SCOPES.calendar, {
     method: "PATCH",
@@ -203,8 +213,13 @@ async function patchEvent(event: Event, body: Partial<Event>, attachments = fals
   });
 }
 
-async function patchOrFail(event: Event, body: Partial<Event>, attachments = false) {
-  const { status, text } = await patchEvent(event, body, attachments);
+async function patchOrFail(
+  event: Event,
+  body: Partial<Event>,
+  attachments = false,
+  allowAttendees = false,
+) {
+  const { status, text } = await patchEvent(event, body, attachments, allowAttendees);
   if (status >= 400) fail(`PATCH ${event.id} → ${status}: ${text.slice(0, 300)}`);
   return JSON.parse(text) as Event;
 }
@@ -238,11 +253,16 @@ async function uploadDriveFile(name: string, mimeType: string, bytes: Buffer) {
   });
 }
 
-async function deleteDriveFile(fileId: string): Promise<number> {
+/**
+ * In a shared drive, a Contributor can trash files but not delete them (Drive
+ * answers DELETE with 404), so cleanup trashes. The drive's own 30-day trash
+ * empties it.
+ */
+async function trashDriveFile(fileId: string): Promise<number> {
   const { status } = await rawFetch(
-    `${DRIVE_API}/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
+    `${DRIVE_API}/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id,trashed`,
     SCOPES.driveFile,
-    { method: "DELETE" },
+    { method: "PATCH", body: JSON.stringify({ trashed: true }) },
   );
   return status;
 }
@@ -287,9 +307,26 @@ function sameStatuses(before: Event, after: Event): { ok: boolean; detail: strin
   return { ok: changed.length === 0 && a.size === b.size, detail };
 }
 
+/**
+ * Google clears every response when the time moves (the event's sequence goes
+ * up), whatever else the PATCH says. The site's fix (PRD 018, R5.2): a second
+ * silent PATCH that puts back the responses from before the move, only for
+ * guests now at needsAction, so an answer given in between is kept. If-Match
+ * on the moved event's ETag guards the gap.
+ */
+function restoredAttendees(before: Event, moved: Event): Attendee[] {
+  const old = statuses(before);
+  return (moved.attendees ?? []).map((attendee) => {
+    const previous = old.get(attendee.email.toLowerCase());
+    return attendee.responseStatus === "needsAction" && previous && previous !== "needsAction"
+      ? { ...attendee, responseStatus: previous }
+      : attendee;
+  });
+}
+
 /* --- Steps -------------------------------------------------------------- */
 
-/** Checks 1–3: moving the time keeps RSVPs and emails nobody. */
+/** Checks 1–3: moving the time clears RSVPs, the restore brings them back, nobody is emailed. */
 async function timeChange(): Promise<Event> {
   const created = await calendar<Event>(`${events()}?sendUpdates=all`, {
     method: "POST",
@@ -324,12 +361,32 @@ async function timeChange(): Promise<Event> {
     end: { dateTime: localDateTime(15, 20), timeZone: TIME_ZONE },
   });
   console.log(`\n→ Moved it a day later and an hour earlier (${moved.start?.dateTime}), silently.`);
+  const cleared = sameStatuses(before, moved);
+  check(
+    "1",
+    "Does Google clear responses when the time moves? (Expected: yes; R5.2 restores them.)",
+    !cleared.ok,
+    cleared.detail,
+  );
+
+  await patchOrFail(moved, { attendees: restoredAttendees(before, moved) }, false, true);
+  console.log("→ Put the responses back with a second silent save.");
   const after = await getEvent(created.id);
   const kept = sameStatuses(before, after);
-  check("1", "Does every guest keep their response after a time change?", kept.ok, kept.detail);
+  check(
+    "1b",
+    "After the restore, does every guest have their response from before the move?",
+    kept.ok && answered,
+    answered
+      ? kept.detail
+      : `${kept.detail}; ${responder} hadn't answered, so a Google-made Yes wasn't tested`,
+  );
 
   await pause("Wait a minute, then check every test inbox, and each guest's Google Calendar.");
-  await observe("2", "Did any guest get an email about the time change? (Expected: no.)");
+  await observe(
+    "2",
+    "Did any guest get an email about the time change or the restore? (Expected: no.)",
+  );
   await observe(
     "3",
     `Does ${responder}'s calendar show the new time, still as Yes, without asking again?`,
@@ -486,21 +543,21 @@ async function seriesEdits() {
 
 async function cleanup() {
   const answer = await rl.question(
-    "\nDelete the test events and uploaded files now? This sends cancellations to the test accounts. (y/N) › ",
+    "\nDelete the test events and trash the uploaded files now? This sends cancellations to the test accounts. (y/N) › ",
   );
   if (answer.trim().toLowerCase() !== "y") {
     console.log(`→ Kept them. Their titles and file names contain "${TITLE_PREFIX}".`);
     return;
   }
   for (const id of createdEvents) await deleteEvent(id);
-  const statuses = await Promise.all(createdFiles.map(deleteDriveFile));
+  const statuses = await Promise.all(createdFiles.map(trashDriveFile));
   check(
     "13",
-    "Can calendar-automation@ delete the files it uploaded?",
-    statuses.every((s) => s === 204),
+    "Can calendar-automation@ trash the files it uploaded?",
+    statuses.every((s) => s === 200),
     `status ${statuses.join(", ")}`,
   );
-  console.log("→ Deleted the test events and files.");
+  console.log("→ Deleted the test events and trashed the files.");
 }
 
 async function run() {
