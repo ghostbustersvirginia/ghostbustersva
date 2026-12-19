@@ -225,6 +225,29 @@ export async function patchEventPrivateProperties(
   return data;
 }
 
+/**
+ * PATCH an event's editable fields with If-Match and no guest emails
+ * (PRD 018, R4.5). `body` holds only the changed fields. Throws
+ * GoogleApiError(412) on an ETag conflict.
+ */
+export async function patchEvent(
+  calendarId: string,
+  eventId: string,
+  etag: string,
+  body: Record<string, unknown>,
+  options: { supportsAttachments?: boolean } = {},
+): Promise<GoogleEvent> {
+  const params = new URLSearchParams({ sendUpdates: "none" });
+  if (options.supportsAttachments) params.set("supportsAttachments", "true");
+  const { data } = await googleFetch<GoogleEvent>(
+    `${eventsUrl(calendarId, `/${encodeURIComponent(eventId)}`)}?${params}`,
+    [SCOPES.calendar],
+    { method: "PATCH", headers: { "If-Match": etag }, body: JSON.stringify(body) },
+  );
+  if (!data) throw new GoogleApiError(500, "Empty patch response");
+  return data;
+}
+
 export interface WatchChannel {
   id: string;
   resourceId: string;

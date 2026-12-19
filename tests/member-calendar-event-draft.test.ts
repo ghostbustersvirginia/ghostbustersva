@@ -1,0 +1,335 @@
+/** PRD 018: the editor's draft model and the pure save rules. */
+import { describe, expect, it } from "vitest";
+import {
+  buildRawTitle,
+  diffDraft,
+  draftFromEvent,
+  draftWhen,
+  validateDraft,
+  whenFromEvent,
+  whenProblem,
+} from "../src/lib/member-calendar/event-draft";
+import {
+  auditEntry,
+  buildEventPatch,
+  countOwnValues,
+  EditValidationError,
+  findConflicts,
+  parseEditRequest,
+  restoredAttendees,
+} from "../src/lib/member-calendar/server/event-edit";
+import type { GoogleEvent } from "../src/lib/member-calendar/server/google-api";
+import type { CalendarEvent } from "../src/lib/member-calendar/types";
+
+function calendarEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    id: "e1",
+    recurringEventId: null,
+    title: "Picnic",
+    rawTitle: "RVA - Picnic",
+    chapter: "central",
+    interest: false,
+    start: "2027-01-03T18:00:00-05:00",
+    end: "2027-01-03T20:00:00-05:00",
+    allDay: false,
+    location: "Maymont",
+    mapQuery: null,
+    mapLabel: null,
+    mapUrl: null,
+    image: null,
+    descriptionHtml: "<b>Bring</b> snacks",
+    htmlLink: null,
+    myStatus: null,
+    counts: { yes: 0, maybe: 0, no: 0 },
+    attendees: [],
+    changedSinceRsvp: false,
+    rsvpAllowed: true,
+    rsvpBlockedReason: null,
+    discordThreadUrl: null,
+    ...overrides,
+  };
+}
+
+function googleEvent(overrides: Partial<GoogleEvent> = {}): GoogleEvent {
+  return {
+    id: "e1",
+    etag: '"1"',
+    summary: "RVA - Picnic",
+    location: "Maymont",
+    description: "<b>Bring</b> snacks",
+    start: { dateTime: "2027-01-03T18:00:00-05:00", timeZone: "America/New_York" },
+    end: { dateTime: "2027-01-03T20:00:00-05:00", timeZone: "America/New_York" },
+    ...overrides,
+  };
+}
+
+describe("buildRawTitle (R2.1)", () => {
+  it("keeps the prefixes as written when only the title text changes", () => {
+    expect(
+      buildRawTitle("RVA - Picnic", { chapter: "central", interest: false, title: "Lunch" }),
+    ).toBe("RVA - Lunch");
+    expect(
+      buildRawTitle("Interest - FXBG - Trunk or Treat", {
+        chapter: "fredericksburg",
+        interest: true,
+        title: "Fall Fest",
+      }),
+    ).toBe("Interest - FXBG - Fall Fest");
+  });
+
+  it("keeps the chapter's own prefix text when only Interest changes", () => {
+    expect(
+      buildRawTitle("RVA - Picnic", { chapter: "central", interest: true, title: "Picnic" }),
+    ).toBe("Interest - RVA - Picnic");
+    expect(
+      buildRawTitle("NoVA - (Interest) - Picnic", {
+        chapter: "nova",
+        interest: false,
+        title: "Picnic",
+      }),
+    ).toBe("NoVA - Picnic");
+  });
+
+  it("uses the chapter's label for a new chapter, and no prefix for General", () => {
+    expect(
+      buildRawTitle("RVA - Picnic", { chapter: "nova", interest: false, title: "Picnic" }),
+    ).toBe("NoVA - Picnic");
+    expect(buildRawTitle("RVA - Picnic", { chapter: null, interest: false, title: "Picnic" })).toBe(
+      "Picnic",
+    );
+    expect(buildRawTitle("", { chapter: "virtual", interest: false, title: "Movie night" })).toBe(
+      "Virtual - Movie night",
+    );
+  });
+
+  it("leaves dashes in a General title alone", () => {
+    expect(
+      buildRawTitle("Spider-Man - Movie", {
+        chapter: null,
+        interest: false,
+        title: "Spider-Man - Film",
+      }),
+    ).toBe("Spider-Man - Film");
+  });
+});
+
+describe("dates and times", () => {
+  it("reads Google times as Eastern wall clock, across DST", () => {
+    expect(whenFromEvent("2027-03-14T06:30:00Z", "2027-03-14T07:30:00Z", false)).toEqual({
+      allDay: false,
+      start: "2027-03-14T01:30",
+      end: "2027-03-14T03:30",
+    });
+    expect(whenFromEvent("2027-11-07T01:30:00-04:00", "2027-11-07T01:30:00-05:00", false)).toEqual({
+      allDay: false,
+      start: "2027-11-07T01:30",
+      end: "2027-11-07T01:30",
+    });
+  });
+
+  it("shows an all-day end inclusive and saves it exclusive", () => {
+    const event = calendarEvent({ allDay: true, start: "2027-03-13", end: "2027-03-15" });
+    const draft = draftFromEvent(event);
+    expect(draft).toMatchObject({ allDay: true, startDate: "2027-03-13", endDate: "2027-03-14" });
+    expect(draftWhen(draft)).toEqual({
+      allDay: true,
+      startDate: "2027-03-13",
+      endDate: "2027-03-15",
+    });
+    expect(diffDraft(event, draft)).toEqual({});
+  });
+
+  it("rejects an end before the start, and bad dates", () => {
+    expect(
+      whenProblem({ allDay: false, start: "2027-01-03T18:00", end: "2027-01-03T18:00" }),
+    ).toMatch(/after the start/);
+    expect(whenProblem({ allDay: true, startDate: "2027-01-03", endDate: "2027-01-03" })).toMatch(
+      /before the start/,
+    );
+    expect(whenProblem({ allDay: true, startDate: "2027-02-30", endDate: "2027-03-01" })).toMatch(
+      /Enter/,
+    );
+    expect(
+      whenProblem({ allDay: false, start: "2027-01-03T18:00", end: "2027-01-03T19:00" }),
+    ).toBeNull();
+  });
+});
+
+describe("drafts", () => {
+  it("diffs only the changed fields, with what the editor started from", () => {
+    const event = calendarEvent();
+    const draft = { ...draftFromEvent(event), title: "Lunch", startTime: "17:00" };
+    expect(diffDraft(event, draft)).toEqual({
+      title: { from: "RVA - Picnic", to: "RVA - Lunch" },
+      when: {
+        from: { allDay: false, start: "2027-01-03T18:00", end: "2027-01-03T20:00" },
+        to: { allDay: false, start: "2027-01-03T17:00", end: "2027-01-03T20:00" },
+      },
+    });
+  });
+
+  it("asks for a title, and catches a title that reads as a chapter", () => {
+    const event = calendarEvent();
+    expect(validateDraft(event, { ...draftFromEvent(event), title: " " }).title).toBe(
+      "Add a title.",
+    );
+    const general = calendarEvent({ rawTitle: "Picnic", chapter: null });
+    expect(
+      validateDraft(general, { ...draftFromEvent(general), title: "NoVA - Picnic" }).title,
+    ).toMatch(/chapter name/);
+    expect(validateDraft(event, draftFromEvent(event))).toEqual({});
+  });
+});
+
+describe("parseEditRequest (R4.2, R4.3)", () => {
+  const when = {
+    from: { allDay: false, start: "2027-01-03T18:00", end: "2027-01-03T20:00" },
+    to: { allDay: false, start: "2027-01-04T18:00", end: "2027-01-04T20:00" },
+  };
+
+  it("accepts a valid edit", () => {
+    expect(
+      parseEditRequest({
+        eventId: "e1",
+        scope: "single",
+        changes: { when, title: { from: "a", to: "b" } },
+      }),
+    ).toEqual({
+      eventId: "e1",
+      scope: "single",
+      notify: false,
+      changes: { when, title: { from: "a", to: "b" } },
+    });
+  });
+
+  it("refuses date and time changes to a series, empty saves, unknown fields and empty titles", () => {
+    expect(() => parseEditRequest({ eventId: "e1", scope: "series", changes: { when } })).toThrow(
+      /only be saved to this event/,
+    );
+    expect(() => parseEditRequest({ eventId: "e1", changes: {} })).toThrow(/Nothing to save/);
+    expect(() =>
+      parseEditRequest({ eventId: "e1", changes: { attendees: { from: "", to: "" } } }),
+    ).toThrow(EditValidationError);
+    expect(() =>
+      parseEditRequest({ eventId: "e1", changes: { title: { from: "a", to: "  " } } }),
+    ).toThrow(/Add a title/);
+    expect(() =>
+      parseEditRequest({ eventId: "", changes: { title: { from: "a", to: "b" } } }),
+    ).toThrow(EditValidationError);
+  });
+});
+
+describe("findConflicts (R4.4)", () => {
+  it("flags only changed fields whose value moved on", () => {
+    const current = googleEvent({ location: "Elsewhere" });
+    expect(
+      findConflicts(current, {
+        title: { from: "RVA - Picnic", to: "RVA - Lunch" },
+        location: { from: "Maymont", to: "Byrd Park" },
+      }),
+    ).toEqual(["location"]);
+  });
+
+  it("compares descriptions as sanitized HTML, and times as Eastern wall clock", () => {
+    const current = googleEvent({ start: { dateTime: "2027-01-03T23:00:00Z" } });
+    expect(
+      findConflicts(current, {
+        description: { from: "<b>Bring</b> snacks", to: "x" },
+        when: {
+          from: { allDay: false, start: "2027-01-03T18:00", end: "2027-01-03T20:00" },
+          to: { allDay: false, start: "2027-01-03T19:00", end: "2027-01-03T20:00" },
+        },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("buildEventPatch (R4.5, R4.7)", () => {
+  it("sends only the changed fields, sanitized, and never attendees", () => {
+    const body = buildEventPatch({
+      title: { from: "", to: " RVA - Lunch " },
+      description: { from: "", to: '<p onclick="x()">Hi<script>bad()</script></p>' },
+      when: {
+        from: { allDay: false, start: "2027-01-03T18:00", end: "2027-01-03T20:00" },
+        to: { allDay: true, startDate: "2027-01-03", endDate: "2027-01-04" },
+      },
+    });
+    expect(body).toEqual({
+      summary: "RVA - Lunch",
+      description: "<p>Hi</p>",
+      start: { date: "2027-01-03", dateTime: null, timeZone: null },
+      end: { date: "2027-01-04", dateTime: null, timeZone: null },
+    });
+    expect(body).not.toHaveProperty("attendees");
+  });
+});
+
+describe("restoredAttendees (R5.2)", () => {
+  const before = googleEvent({
+    attendees: [
+      { email: "Yes@gmail.com", responseStatus: "accepted" },
+      { email: "maybe@gmail.com", responseStatus: "tentative" },
+      { email: "quick@gmail.com", responseStatus: "accepted" },
+      { email: "new@gmail.com", responseStatus: "needsAction" },
+    ],
+  });
+
+  it("puts back cleared responses, keeping answers given since the move", () => {
+    const moved = googleEvent({
+      attendees: [
+        { email: "yes@gmail.com", responseStatus: "needsAction", displayName: "Y" },
+        { email: "maybe@gmail.com", responseStatus: "needsAction" },
+        { email: "quick@gmail.com", responseStatus: "declined" },
+        { email: "new@gmail.com", responseStatus: "needsAction" },
+      ],
+    });
+    expect(restoredAttendees(before, moved)).toEqual([
+      { email: "yes@gmail.com", responseStatus: "accepted", displayName: "Y" },
+      { email: "maybe@gmail.com", responseStatus: "tentative" },
+      { email: "quick@gmail.com", responseStatus: "declined" },
+      { email: "new@gmail.com", responseStatus: "needsAction" },
+    ]);
+  });
+
+  it("returns null when nothing was cleared", () => {
+    expect(restoredAttendees(before, before)).toBeNull();
+  });
+});
+
+describe("countOwnValues (R4.6) and auditEntry (R4.12)", () => {
+  it("counts occurrences with their own value for a changed field", () => {
+    const master = googleEvent({ id: "m" });
+    const instances = [
+      googleEvent({ id: "m_1" }),
+      googleEvent({ id: "m_2", location: "Own venue" }),
+      googleEvent({ id: "m_3", summary: "RVA - Own title" }),
+    ];
+    expect(countOwnValues(master, instances, { location: { from: "", to: "x" } })).toBe(1);
+    expect(
+      countOwnValues(master, instances, {
+        location: { from: "", to: "x" },
+        title: { from: "", to: "y" },
+      }),
+    ).toBe(2);
+  });
+
+  it("records field names, never values", () => {
+    const entry = auditEntry({
+      editor: "Officer@Gmail.com",
+      eventId: "e1",
+      scope: "single",
+      changes: { location: { from: "secret", to: "place" } },
+      notified: false,
+      now: new Date("2027-01-01T00:00:00Z"),
+    });
+    expect(entry).toEqual({
+      at: "2027-01-01T00:00:00.000Z",
+      editor: "officer@gmail.com",
+      eventId: "e1",
+      scope: "single",
+      fields: ["location"],
+      notified: false,
+    });
+    expect(JSON.stringify(entry)).not.toContain("secret");
+  });
+});

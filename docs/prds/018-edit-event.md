@@ -409,6 +409,32 @@ Earlier runs and throwaway events (no invitations) found:
   between kept, 412 retry, failure reported), series validation, and the route's auth and origin checks
   (`tests/api-endpoints.test.ts`).
 
+**Done.**
+
+- `event-draft.ts` (browser-safe): `EventDraft`, `draftFromEvent`, `buildRawTitle` (keeps
+  prefixes as written; `chapterPrefixText` in `chapters.ts`), `draftWhen`, `whenFromEvent`,
+  `whenToGoogle`, `whenProblem`, `validateDraft` (also catches a title that would parse as
+  a chapter or Interest) and `diffDraft`. Times are Eastern wall clock (`EventWhen` in
+  `types.ts`).
+- `server/event-edit.ts`: `parseEditRequest`, `validateEdit`, `currentValues`,
+  `findConflicts`, `buildEventPatch`, `countOwnValues`, `restoredAttendees`,
+  `auditEntry`.
+- `google-api.ts`: `patchEvent`. `store.ts`: `appendEventEdit` (the capped
+  `event-edits` list).
+- `server/event-edit-service.ts`: `applyEventEdit`. The move and the restore run inside
+  the sync lock. A series save patches the master and counts overrides in the instances
+  from a month ago to a year ahead.
+- `POST /api/calendar/event-edit`: multipart with an `edit` part. An `image` part and
+  `notify: true` are refused with 400 until phases 4 and 5.
+- Checked on the test calendar: switching an event between timed and all-day works with
+  the unused field sent as `null`, and a time on a DST night is saved correctly.
+- Tests: `tests/member-calendar-event-draft.test.ts`,
+  `tests/member-calendar-event-edit.test.ts` (Google mocked, including clearing RSVPs on
+  a move) and `tests/api-event-edit.test.ts`.
+- Left for phase 3: the dialog needs how many occurrences have their own values before
+  the series choice (R3.7). Add a read-only `GET` that returns `countOwnValues` for the
+  open event.
+
 ### Phase 3: Dialog edit mode (no image)
 
 - Split the dialog's read-only parts so each can render as view or editor:

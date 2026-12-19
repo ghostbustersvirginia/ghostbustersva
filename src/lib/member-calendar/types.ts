@@ -107,6 +107,64 @@ export interface RsvpResponse {
   appliedThrough: string | null;
 }
 
+/* --- Editing events (PRD 018) ------------------------------------------ */
+
+/**
+ * An event's date and time as the editor sees them, in Eastern time.
+ * All-day: dates, with Google's exclusive end. Timed: wall-clock
+ * `YYYY-MM-DDTHH:mm` in America/New_York.
+ */
+export type EventWhen =
+  | { allDay: true; startDate: string; endDate: string }
+  | { allDay: false; start: string; end: string };
+
+/** A changed field: the value the editor started from, and the new one (R4.2). */
+export interface FieldChange<T> {
+  from: T;
+  to: T;
+}
+
+export interface EventChanges {
+  /** The full title as saved in Google, prefixes included (R2.1). */
+  title?: FieldChange<string>;
+  when?: FieldChange<EventWhen>;
+  /** "" for no location. */
+  location?: FieldChange<string>;
+  /** Sanitized HTML, as `descriptionHtml`; "" for none. */
+  description?: FieldChange<string>;
+}
+
+export type EventEditField = keyof EventChanges;
+
+/** `single`: this event or occurrence. `series`: the whole series (R3.7). */
+export type EventEditScope = "single" | "series";
+
+/** The `edit` part of `POST /api/calendar/event-edit` (R4.2). */
+export interface EventEditRequest {
+  eventId: string;
+  scope: EventEditScope;
+  notify: boolean;
+  changes: EventChanges;
+}
+
+export interface EventEditResponse {
+  ok: true;
+  event: CalendarEvent;
+  /** Series saves: occurrences whose own value for a changed field was replaced (R4.6). */
+  replacedOverrides: number;
+  /** After a time move, whether the RSVPs Google cleared were put back (R5.2). */
+  rsvpRestore: "not-needed" | "restored" | "failed";
+}
+
+/** 409 when someone else changed a field first (R4.4). */
+export interface EventEditConflict {
+  ok: false;
+  error: "edit_conflict";
+  message: string;
+  fields: EventEditField[];
+  event: CalendarEvent;
+}
+
 /** "Update My Calendar" result (PRD 012, R4.6, R4.7). */
 /** Result of refreshing the `#events-calendar` messages (PRD 016, R4.3). */
 export interface CalendarBoardResponse {

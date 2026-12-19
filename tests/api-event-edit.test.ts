@@ -1,0 +1,135 @@
+/** PRD 018, R4.1: POST /api/calendar/event-edit checks and error mapping. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  check: null as unknown,
+  limited: false,
+  outcome: null as unknown,
+  error: null as unknown,
+  calls: [] as unknown[],
+}));
+
+vi.mock("../src/lib/member-calendar/server/http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/member-calendar/server/http")>()),
+  isAllowedOrigin: (request: Request) =>
+    request.headers.get("origin") === "https://ghostbustersva.com",
+  requireEventEditor: async () => {
+    if (state.check instanceof Error) throw state.check;
+    return state.check;
+  },
+}));
+vi.mock("../src/lib/rate-limit", () => ({
+  checkRateLimit: async () => ({ limited: state.limited }),
+}));
+vi.mock("../src/lib/member-calendar/server/events-service", () => ({
+  normalizeForViewer: async (events: { id: string }[]) => events.map((e) => ({ id: e.id })),
+}));
+vi.mock("../src/lib/member-calendar/server/event-edit-service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/lib/member-calendar/server/event-edit-service")>();
+  return {
+    ...actual,
+    applyEventEdit: async (input: unknown) => {
+      state.calls.push(input);
+      if (state.error) throw state.error;
+      return state.outcome;
+    },
+  };
+});
+
+import { POST } from "../src/pages/api/calendar/event-edit";
+import {
+  EditConflictError,
+  EventNotEditableError,
+} from "../src/lib/member-calendar/server/event-edit-service";
+import { apiError } from "../src/lib/member-calendar/server/http";
+
+const EDIT = {
+  eventId: "e1",
+  scope: "single",
+  notify: false,
+  changes: { location: { from: "Maymont", to: "Byrd Park" } },
+};
+
+function post(edit: unknown = EDIT, origin = "https://ghostbustersva.com", image = false) {
+  const form = new FormData();
+  form.set("edit", typeof edit === "string" ? edit : JSON.stringify(edit));
+  if (image) form.set("image", new Blob([new Uint8Array([0xff, 0xd8, 0xff])]), "a.jpg");
+  const request = new Request("https://ghostbustersva.com/api/calendar/event-edit", {
+    method: "POST",
+    headers: { origin },
+    body: form,
+  });
+  return POST({ request } as Parameters<typeof POST>[0]) as Promise<Response>;
+}
+
+beforeEach(() => {
+  state.check = { ok: true, session: { email: "officer@gmail.com" }, setCookie: null };
+  state.limited = false;
+  state.outcome = { event: { id: "e1" }, replacedOverrides: 0, rsvpRestore: "not-needed" };
+  state.error = null;
+  state.calls.length = 0;
+});
+
+describe("POST /api/calendar/event-edit", () => {
+  it("saves and returns the event", async () => {
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      event: { id: "e1" },
+      replacedOverrides: 0,
+      rsvpRestore: "not-needed",
+    });
+    expect(state.calls).toEqual([{ request: { ...EDIT }, editor: { email: "officer@gmail.com" } }]);
+  });
+
+  it("refuses other origins before anything else", async () => {
+    expect((await post(EDIT, "https://evil.example")).status).toBe(400);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("refuses members who aren't editors", async () => {
+    state.check = { ok: false, response: apiError("forbidden", 403) };
+    expect((await post()).status).toBe(403);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("answers 502 when the live editor check fails", async () => {
+    state.check = new Error("groups down");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await post()).status).toBe(502);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("rate limits", async () => {
+    state.limited = true;
+    expect((await post()).status).toBe(429);
+  });
+
+  it("refuses bad edits, images and notify for now", async () => {
+    expect((await post("{nope")).status).toBe(400);
+    expect((await post({ ...EDIT, changes: {} })).status).toBe(400);
+    expect((await post({ ...EDIT, notify: true })).status).toBe(400);
+    expect((await post(EDIT, undefined, true)).status).toBe(400);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("maps a conflict to 409 with the fields and the current event", async () => {
+    state.error = new EditConflictError(["location"], { id: "e1" });
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: "edit_conflict",
+      fields: ["location"],
+      event: { id: "e1" },
+    });
+  });
+
+  it("maps a personal-calendar event to 403", async () => {
+    state.error = new EventNotEditableError("Edit it in Google Calendar.");
+    const res = await post();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ message: "Edit it in Google Calendar." });
+  });
+});
