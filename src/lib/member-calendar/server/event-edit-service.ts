@@ -9,12 +9,15 @@
  * A new image is uploaded to Drive and shared by link before the lock, so the
  * lock isn't held during the upload, and trashed if the save then fails (R4.8).
  */
-import type { EventChanges, EventEditField, EventEditRequest } from "../types";
+import { sendPersonalEmails } from "../../email";
+import type { EventChanges, EventEditField, EventEditRequest, NotifyResult } from "../types";
 import { memberEnv } from "./env";
+import { notifyEmail, notifyRecipients } from "./event-edit-notify";
 import {
   auditEntry,
   buildEventPatch,
   countOwnValues,
+  currentValues,
   EditValidationError,
   findConflicts,
   imageFileName,
@@ -38,6 +41,9 @@ import { appendEventEdit, saveFingerprint, withSyncLock } from "./store";
 
 const MAX_ATTEMPTS = 3;
 const SERIES_HORIZON_DAYS = 366;
+/** A series "Save and notify" emails people going in the next 60 days (R6.3). */
+const NOTIFY_HORIZON_DAYS = 60;
+const FALLBACK_ORIGIN = "https://ghostbustersva.com";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class EventNotFoundError extends Error {}
@@ -62,6 +68,7 @@ export interface EventEditOutcome {
   replacedOverrides: number;
   rsvpRestore: "not-needed" | "restored" | "failed";
   imageSharing: "not-needed" | "shared" | "failed";
+  notified: NotifyResult | null;
 }
 
 /** A checked PNG or JPEG from the request's `image` part. */
@@ -263,8 +270,9 @@ export async function applyEventEdit(input: {
     request.changes.image?.to === "set" && input.image
       ? await uploadHero(calendarId, request, input.image)
       : null;
+  let outcome: EventEditOutcome;
   try {
-    return await saveEdit(calendarId, request, editor, upload);
+    outcome = await saveEdit(calendarId, request, editor, upload);
   } catch (error) {
     if (upload) {
       await trashDriveFile(upload.fileId).catch((trashError: unknown) =>
@@ -272,6 +280,58 @@ export async function applyEventEdit(input: {
       );
     }
     throw error;
+  }
+  if (request.notify) outcome.notified = await notifyGoing(calendarId, request, outcome.event);
+  return outcome;
+}
+
+/**
+ * R6.3–R6.6: emails everyone going, one message each. Never throws: the save
+ * already happened, so a failure is counted, not raised.
+ */
+async function notifyGoing(
+  calendarId: string,
+  request: EventEditRequest,
+  saved: GoogleEvent,
+): Promise<NotifyResult> {
+  try {
+    let events = [saved];
+    if (request.scope === "series" && saved.recurringEventId) {
+      const now = Date.now();
+      events = await listEventInstances(
+        calendarId,
+        saved.recurringEventId,
+        new Date(now).toISOString(),
+        new Date(now + NOTIFY_HORIZON_DAYS * DAY_MS).toISOString(),
+      );
+    }
+    const recipients = notifyRecipients(events, [
+      ...memberEnv.groupAddresses(),
+      calendarId,
+      memberEnv.delegatedUser(),
+    ]);
+    const url = new URL("/members/calendar", memberEnv.siteOrigin() || FALLBACK_ORIGIN);
+    url.searchParams.set("event", saved.id);
+    const values = currentValues(saved);
+    const { subject, html } = notifyEmail({
+      changes: request.changes,
+      title: values.title,
+      when: values.when,
+      location: values.location,
+      url: url.toString(),
+      series: request.scope === "series",
+    });
+    const replyTo = memberEnv.officersEmail();
+    const result = await sendPersonalEmails(
+      recipients.map((to) => ({ to, replyTo, subject, html })),
+    );
+    console.info(
+      `[member-calendar] event edit notify event=${request.eventId} sent=${result.sent} failed=${result.failed}`,
+    );
+    return result;
+  } catch (error) {
+    console.error(`[member-calendar] event edit notify failed event=${request.eventId}:`, error);
+    return { sent: 0, failed: 0, error: true };
   }
 }
 
@@ -309,6 +369,7 @@ async function saveEdit(
       replacedOverrides,
       rsvpRestore,
       imageSharing: upload?.sharing ?? ("not-needed" as const),
+      notified: null,
     };
   }, 15_000);
 
@@ -322,7 +383,7 @@ async function saveEdit(
       eventId: request.eventId,
       scope: request.scope,
       changes: request.changes,
-      notified: false,
+      notified: request.notify,
     }),
   );
   console.info(

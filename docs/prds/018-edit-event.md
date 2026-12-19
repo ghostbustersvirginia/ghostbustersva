@@ -528,6 +528,26 @@ Earlier runs and throwaway events (no invitations) found:
 - Tests: recipients exclude groups, No and no-answer; the subject and body escape values;
   a failed email still saves.
 
+**Done.**
+
+- `server/event-edit-notify.ts`: `notifyRecipients` (Yes and Maybe once each; never groups,
+  the calendar, `calendar-automation@`, rooms, No or no answer), `formatWhen`,
+  `changeLines` and `notifyEmail` (every value escaped, subject on one line, a link to
+  `?event={id}`).
+- `email.ts`: `sendPersonalEmails`, one message per person through Resend's batch send,
+  100 at a time. It never throws; failures are counted.
+- The service emails after the save, outside the sync lock. A series save emails people
+  going on any occurrence in the next 60 days. The response's `notified` is
+  `{ sent, failed }`, with `error: true` when the emails couldn't be prepared at all, and
+  the audit records `notified`.
+- `EditActions`: "Save and notify" with the Yes + Maybe count, disabled for a one-off event
+  with no one going. The series choice says who gets emailed. The saved message reads
+  "Saved. Emailed 11 people; 1 couldn't be emailed."
+- Privacy policy (`page-copy/privacy.json`): the change email, and Resend's use for it.
+- Checked in Chrome on the test calendar: "Save and notify 1" on an event with one Yes
+  guest; disabled with no count on an event with no one going; a plain Save sent nothing.
+  A live send through Resend hasn't been tried yet.
+
 ### Phase 6: Board refresh, docs and wrap-up
 
 - Refresh `#events-calendar` after title, date or time saves (R7.2).

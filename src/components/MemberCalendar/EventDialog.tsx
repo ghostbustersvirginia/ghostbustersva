@@ -48,19 +48,39 @@ function savedMessage(result: EventEditResponse): { kind: "ok" | "error"; text: 
       text: "Saved, but Google cleared RSVPs when the time moved and some couldn't be put back. Check “Who's going” and ask people to RSVP again if needed.",
     };
   }
+  const notified = notifyText(result.notified);
   if (result.imageSharing === "failed") {
     return {
       kind: "error",
-      text: "Saved, but the new image couldn't be shared by link, so guests can't open it in Google Calendar. Share it from Google Drive, or try again.",
+      text: `Saved, but the new image couldn't be shared by link, so guests can't open it in Google Calendar. Share it from Google Drive, or try again.${notified.text}`,
     };
   }
+  if (notified.problem) return { kind: "error", text: `Saved.${notified.text}` };
   const n = result.replacedOverrides;
   return {
     kind: "ok",
     text:
       n > 0
-        ? `Saved. ${n} ${n === 1 ? "event" : "events"} in the series had ${n === 1 ? "its" : "their"} own values, now replaced.`
-        : "Saved.",
+        ? `Saved. ${n} ${n === 1 ? "event" : "events"} in the series had ${n === 1 ? "its" : "their"} own values, now replaced.${notified.text}`
+        : `Saved.${notified.text}`,
+  };
+}
+
+const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+
+/** " Emailed 11 people; 1 couldn't be emailed." (R6.6), with a leading space. */
+function notifyText(result: EventEditResponse["notified"]): { text: string; problem: boolean } {
+  if (!result) return { text: "", problem: false };
+  if (result.error) {
+    return { text: " The emails couldn't be sent; let people know another way.", problem: true };
+  }
+  if (result.sent === 0 && result.failed === 0) {
+    return { text: " No one had said Yes or Maybe, so no one was emailed.", problem: false };
+  }
+  if (result.failed === 0) return { text: ` Emailed ${people(result.sent)}.`, problem: false };
+  return {
+    text: ` Emailed ${people(result.sent)}; ${result.failed} couldn't be emailed.`,
+    problem: true,
   };
 }
 
@@ -104,7 +124,8 @@ export default function EventDialog({
   // Edit mode (PRD 018, R3).
   const editor = useEventDraft(event);
   const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"save" | "notify" | null>(null);
+  const [notify, setNotify] = useState(false);
   const [discard, setDiscard] = useState<"cancel" | "close" | null>(null);
   const [choosingScope, setChoosingScope] = useState(false);
   const [ownValues, setOwnValues] = useState<Record<string, number> | null>(null);
@@ -194,10 +215,11 @@ export default function EventDialog({
     stopEditing();
   }
 
-  async function startSave() {
+  async function startSave(withNotify: boolean) {
     setEditMessage(null);
+    setNotify(withNotify);
     if (!event.recurringEventId) {
-      await save("single");
+      await save("single", withNotify);
       return;
     }
     setChoosingScope(true);
@@ -217,12 +239,12 @@ export default function EventDialog({
     }
   }
 
-  async function save(editScope: EventEditScope) {
-    setSaving(true);
+  async function save(editScope: EventEditScope, withNotify = notify) {
+    setSaving(withNotify ? "notify" : "save");
     setEditMessage(null);
     try {
       const result = await saveEventEdit(
-        { eventId: editor.base.id, scope: editScope, notify: false, changes },
+        { eventId: editor.base.id, scope: editScope, notify: withNotify, changes },
         imageChoice.action === "set" ? imageChoice.blob : undefined,
       );
       onEdited?.(result.event, editScope);
@@ -249,7 +271,7 @@ export default function EventDialog({
         text: error instanceof Error ? error.message : "Your changes couldn't be saved.",
       });
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   }
 
@@ -345,6 +367,8 @@ export default function EventDialog({
             <EditActions
               canSave={dirty && editor.valid && !choosingScope}
               saving={saving}
+              goingCount={event.counts.yes + event.counts.maybe}
+              recurring={isRecurring}
               onCancel={requestCancel}
               onSave={startSave}
             />
@@ -398,7 +422,8 @@ export default function EventDialog({
           <ScopeChoice
             whenChanged={Boolean(changes.when)}
             ownValues={ownValues}
-            saving={saving}
+            notify={notify}
+            saving={saving !== null}
             onChoose={save}
             onBack={() => setChoosingScope(false)}
           />

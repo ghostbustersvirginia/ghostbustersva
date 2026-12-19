@@ -1325,6 +1325,17 @@
   flex-shrink: 0;
 }
 
+/* The number of people "Save and notify" emails (R6.4). */
+.mc-edit-count {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  background: var(--color-surface-alt);
+  font-size: 0.85em;
+  text-align: center;
+}
+
 .mc-edit-input {
   width: 100%;
   min-height: 2.5rem;

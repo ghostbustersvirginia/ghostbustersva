@@ -26,7 +26,28 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/lib/member-calendar/server/env", () => ({
-  memberEnv: { calendarId: () => CAL, eventImagesFolderId: () => "folder-1" },
+  memberEnv: {
+    calendarId: () => CAL,
+    eventImagesFolderId: () => "folder-1",
+    groupAddresses: () => ["all-members@ghostbustersva.com", "officers@ghostbustersva.com"],
+    delegatedUser: () => "calendar-automation@ghostbustersva.com",
+    siteOrigin: () => "https://ghostbustersva.com",
+    officersEmail: () => "officers@ghostbustersva.com",
+  },
+}));
+
+const mail = vi.hoisted(() => ({
+  sent: [] as { to: string; replyTo: string; subject: string; html: string }[],
+  fail: 0,
+  throws: false,
+}));
+vi.mock("../src/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/email")>()),
+  sendPersonalEmails: async (messages: typeof mail.sent) => {
+    if (mail.throws) throw new Error("resend down");
+    mail.sent.push(...messages.slice(mail.fail));
+    return { sent: messages.length - mail.fail, failed: mail.fail };
+  },
 }));
 
 vi.mock("../src/lib/member-calendar/server/google-api", async (importOriginal) => {
@@ -159,6 +180,9 @@ beforeEach(() => {
   google.shared.length = 0;
   google.trashed.length = 0;
   google.failShare = false;
+  mail.sent.length = 0;
+  mail.fail = 0;
+  mail.throws = false;
   store.fingerprints.length = 0;
   store.audit.length = 0;
   store.writesInsideLock = 0;
@@ -379,5 +403,76 @@ describe("applyEventEdit with an image (R4.8, R4.9)", () => {
     await expect(edit({ changes: { image: { from: null, to: "set" } } })).rejects.toThrow(
       /Choose an image/,
     );
+  });
+});
+
+describe("applyEventEdit with notify (R6)", () => {
+  const LOCATION = { location: { from: "Maymont", to: "Byrd Park" } };
+  const notifyEdit = (request: Partial<EventEditRequest> = {}) =>
+    applyEventEdit({
+      request: { eventId: "e1", scope: "single", notify: true, changes: LOCATION, ...request },
+      editor: { email: "officer@gmail.com" },
+    });
+
+  it("doesn't email on a plain save", async () => {
+    seed();
+    const outcome = await edit({ changes: LOCATION });
+    expect(outcome.notified).toBeNull();
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("emails Yes and Maybe once each after saving, with a link and the officers as reply-to", async () => {
+    seed({
+      attendees: [
+        { email: "officer@gmail.com", responseStatus: "accepted" },
+        { email: "maybe@gmail.com", responseStatus: "tentative" },
+        { email: "no@gmail.com", responseStatus: "declined" },
+        { email: "all-members@ghostbustersva.com", responseStatus: "needsAction" },
+      ],
+    });
+    const outcome = await notifyEdit();
+    expect(google.patches).toHaveLength(1);
+    expect(outcome.notified).toEqual({ sent: 2, failed: 0 });
+    expect(mail.sent.map((m) => m.to)).toEqual(["maybe@gmail.com", "officer@gmail.com"]);
+    expect(mail.sent[0]).toMatchObject({
+      replyTo: "officers@ghostbustersva.com",
+      subject: "Event updated: Picnic",
+    });
+    expect(mail.sent[0].html).toContain("Where: Maymont → Byrd Park");
+    expect(mail.sent[0].html).toContain("/members/calendar?event=e1");
+    expect(store.audit).toEqual([expect.objectContaining({ notified: true })]);
+  });
+
+  it("emails everyone going on the series' coming events for a series save", async () => {
+    seed({ id: "m", recurrence: ["RRULE:FREQ=WEEKLY"], attendees: [] });
+    seed({
+      id: "m_1",
+      recurringEventId: "m",
+      attendees: [{ email: "a@gmail.com", responseStatus: "accepted" }],
+    });
+    seed({
+      id: "m_2",
+      recurringEventId: "m",
+      attendees: [{ email: "b@gmail.com", responseStatus: "tentative" }],
+    });
+    const outcome = await notifyEdit({ eventId: "m_1", scope: "series" });
+    expect(outcome.notified).toEqual({ sent: 2, failed: 0 });
+    expect(mail.sent.map((m) => m.to)).toEqual(["a@gmail.com", "b@gmail.com"]);
+  });
+
+  it("still saves when some emails fail, and counts them", async () => {
+    seed();
+    mail.fail = 1;
+    const outcome = await notifyEdit();
+    expect(google.patches).toHaveLength(1);
+    expect(outcome.notified).toEqual({ sent: 1, failed: 1 });
+  });
+
+  it("still saves when sending fails outright, and says so", async () => {
+    seed();
+    mail.throws = true;
+    const outcome = await notifyEdit();
+    expect(google.patches).toHaveLength(1);
+    expect(outcome.notified).toEqual({ sent: 0, failed: 0, error: true });
   });
 });

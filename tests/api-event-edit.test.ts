@@ -81,6 +81,7 @@ beforeEach(() => {
     replacedOverrides: 0,
     rsvpRestore: "not-needed",
     imageSharing: "not-needed",
+    notified: null,
   };
   vi.stubEnv("EVENT_IMAGES_FOLDER_ID", "folder-1");
   state.error = null;
@@ -97,6 +98,7 @@ describe("POST /api/calendar/event-edit", () => {
       replacedOverrides: 0,
       rsvpRestore: "not-needed",
       imageSharing: "not-needed",
+      notified: null,
     });
     expect(state.calls).toEqual([{ request: { ...EDIT }, editor: { email: "officer@gmail.com" } }]);
   });
@@ -124,10 +126,19 @@ describe("POST /api/calendar/event-edit", () => {
     expect((await post()).status).toBe(429);
   });
 
-  it("refuses bad edits, a stray image part, and notify for now", async () => {
+  it("passes notify through and returns the email counts (R6)", async () => {
+    state.outcome = { ...(state.outcome as object), notified: { sent: 11, failed: 1 } };
+    const res = await post({ ...EDIT, notify: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ notified: { sent: 11, failed: 1 } });
+    expect(state.calls).toEqual([
+      expect.objectContaining({ request: expect.objectContaining({ notify: true }) }),
+    ]);
+  });
+
+  it("refuses bad edits and a stray image part", async () => {
     expect((await post("{nope")).status).toBe(400);
     expect((await post({ ...EDIT, changes: {} })).status).toBe(400);
-    expect((await post({ ...EDIT, notify: true })).status).toBe(400);
     expect((await post(EDIT, undefined, JPEG)).status).toBe(400);
     expect(state.calls).toEqual([]);
   });

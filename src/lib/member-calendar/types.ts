@@ -170,6 +170,15 @@ export interface EventEditResponse {
   rsvpRestore: "not-needed" | "restored" | "failed";
   /** A new image: whether guests can open it in Google (link sharing, R4.8). */
   imageSharing: "not-needed" | "shared" | "failed";
+  /** "Save and notify": emails sent and failed; null for a plain Save (R6.6). */
+  notified: NotifyResult | null;
+}
+
+/** "Save and notify" (R6.6). `error`: the emails couldn't be prepared at all. */
+export interface NotifyResult {
+  sent: number;
+  failed: number;
+  error?: true;
 }
 
 /** 409 when someone else changed a field first (R4.4). */

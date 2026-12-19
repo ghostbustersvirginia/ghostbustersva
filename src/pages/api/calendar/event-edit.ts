@@ -144,10 +144,6 @@ export const POST: APIRoute = async ({ request }) => {
     const message = error instanceof EditValidationError ? error.message : "Bad request.";
     return respond(apiError("invalid_edit", 400, message));
   }
-  if (edit.notify) {
-    return respond(apiError("invalid_edit", 400, "Save and notify isn't available yet."));
-  }
-
   try {
     const outcome = await applyEventEdit({
       request: edit,
@@ -162,6 +158,7 @@ export const POST: APIRoute = async ({ request }) => {
         replacedOverrides: outcome.replacedOverrides,
         rsvpRestore: outcome.rsvpRestore,
         imageSharing: outcome.imageSharing,
+        notified: outcome.notified,
       } satisfies EventEditResponse),
     );
   } catch (error) {
