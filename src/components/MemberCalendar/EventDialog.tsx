@@ -357,13 +357,8 @@ export default function EventDialog({
             <h2 id={titleId} className="sr-only">
               Editing {event.title}
             </h2>
-            <EditableHeader
-              ref={titleInputRef}
-              draft={draft}
-              problem={problems.title}
-              conflict={conflicts.includes("title")}
-              onChange={editor.update}
-            />
+            {/* Actions first, so Tab order matches the layout: buttons on top, then
+                chapter, Interest and the title. */}
             <EditActions
               canSave={dirty && editor.valid && !choosingScope}
               saving={saving}
@@ -380,6 +375,13 @@ export default function EventDialog({
             >
               ×
             </button>
+            <EditableHeader
+              ref={titleInputRef}
+              draft={draft}
+              problem={problems.title}
+              conflict={conflicts.includes("title")}
+              onChange={editor.update}
+            />
           </header>
         ) : (
           <header className="mc-dialog__header">

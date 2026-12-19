@@ -418,6 +418,12 @@ export default function CalendarView({
     [nearbyEvents, hidden],
   );
   const eventInputs = useMemo(() => visibleEvents.map(toEventInput), [visibleEvents]);
+  // The latest copy of each shown event. Hover listeners are attached when
+  // FullCalendar mounts an element, and it keeps the element when an edit
+  // doesn't move the event, so they look the event up here instead of using
+  // the copy from mount time (PRD 018, R3.9).
+  const latestEvents = useRef(new Map<string, CalendarEvent>());
+  latestEvents.current = new Map(visibleEvents.map((e) => [e.id, e]));
   const hiddenCounts = useMemo(
     () => hiddenCountsByDay(nearbyEvents, hidden),
     [nearbyEvents, hidden],
@@ -522,17 +528,18 @@ export default function CalendarView({
       if (info.view.type === LIST_VIEW) return;
       const controller = new AbortController();
       const { signal } = controller;
+      const current = () => latestEvents.current.get(source.id) ?? source;
       // Mouse and pen only: a touch tap opens the dialog instead (R3.5).
       el.addEventListener(
         "pointerenter",
-        (e) => e.pointerType !== "touch" && scheduleShow(source, el),
+        (e) => e.pointerType !== "touch" && scheduleShow(current(), el),
         { signal },
       );
       el.addEventListener("pointerleave", scheduleHide, { signal });
       // Keyboard focus also shows the card (R3.1).
       el.addEventListener(
         "focusin",
-        () => el.matches(":focus-visible") && scheduleShow(source, el),
+        () => el.matches(":focus-visible") && scheduleShow(current(), el),
         { signal },
       );
       el.addEventListener("focusout", scheduleHide, { signal });

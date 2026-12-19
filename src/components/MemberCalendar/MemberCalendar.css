@@ -1302,9 +1302,9 @@
 }
 
 /* Cancel, Save and close on the first row; chapter, Interest and the title
-   below at full width, so the title has room on narrow screens too. */
+   below at full width, so the title has room on narrow screens too. The
+   markup is in the same order, so Tab follows the layout. */
 .mc-edit-header {
-  order: 1;
   flex: 1 1 100%;
   min-width: 0;
   display: grid;

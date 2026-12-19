@@ -101,34 +101,40 @@ export default function DescriptionEditor({ html, version, problem, conflict, on
           className="mc-edit-tool"
           onMouseDown={keepSelection}
           onClick={() => format("bold")}
+          aria-label="Bold"
+          title="Bold"
         >
-          <b>B</b>
-          <span className="sr-only"> Bold</span>
+          <b aria-hidden="true">B</b>
         </button>
         <button
           type="button"
           className="mc-edit-tool"
           onMouseDown={keepSelection}
           onClick={() => format("italic")}
+          aria-label="Italic"
+          title="Italic"
         >
-          <i>I</i>
-          <span className="sr-only"> Italic</span>
+          <i aria-hidden="true">I</i>
         </button>
         <button
           type="button"
           className="mc-edit-tool"
           onMouseDown={keepSelection}
           onClick={() => format("insertUnorderedList")}
+          aria-label="Bulleted list"
+          title="Bulleted list"
         >
-          • List<span className="sr-only"> (bulleted)</span>
+          <span aria-hidden="true">• List</span>
         </button>
         <button
           type="button"
           className="mc-edit-tool"
           onMouseDown={keepSelection}
           onClick={() => format("insertOrderedList")}
+          aria-label="Numbered list"
+          title="Numbered list"
         >
-          1. List<span className="sr-only"> (numbered)</span>
+          <span aria-hidden="true">1. List</span>
         </button>
         <button
           type="button"

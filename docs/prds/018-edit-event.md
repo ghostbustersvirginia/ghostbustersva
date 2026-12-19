@@ -564,13 +564,28 @@ Earlier runs and throwaway events (no invitations) found:
   covers editors, the image folder and its sharing setting, email, and the probe.
 - `README.md`: "Editing Member Calendar Events (Officers)".
 - Acceptance criteria: ticked where tests, the probe or the browser checks cover them.
-  Still open, for a person to check on the test calendar:
-  - saving the chapter, Interest flag, date and time, and description from the dialog
-    (covered by tests and the probe, not yet clicked through);
-  - the Discord thread notice after a save (the webhook sync is unchanged, but the test
-    calendar isn't connected to Discord);
-  - a new image in the list view and hover card (the dialog was checked);
-  - keyboard-only use and screen reader labels.
+  The hand checks are recorded below.
+
+**Hand checks (2026-12-19), on the test calendar with a dev server:**
+
+- By keyboard alone: Edit, then the chapter, Interest, start date, start and end times,
+  and a bold word in the description (Cmd+B), then Save. Google had exactly those
+  values, and the one Yes guest was still Yes after the time move (`rsvpRestore=restored`).
+- Two fixes from this pass:
+  - Tab went from the title to Cancel, Save and close, then back down to the chapter,
+    because CSS put the buttons first. The markup is now in layout order.
+  - Screen readers read the toolbar buttons as "B Bold" and "• List (bulleted)". They
+    now have plain names: Bold, Italic, Bulleted list, Numbered list.
+- Every visible control in edit mode has a name (24 of 24). An empty title is marked
+  invalid and described as "Add a title.", and Save is disabled.
+- A new image showed in the dialog, the list view and the hover card. One fix: the
+  hover card kept showing the event as it was when FullCalendar first drew it, until
+  something made FullCalendar redraw that element. It now looks up the current event
+  when it opens, so a new image or location shows right after the save.
+- Replacing and removing the image both updated the list view without a reload.
+- Not checked: the Discord thread notice. The test calendar isn't connected to Discord,
+  so this needs a save on the real calendar after deploying. The webhook sync code
+  didn't change in this PRD.
 
 ## Risks
 
@@ -610,13 +625,13 @@ Earlier runs and throwaway events (no invitations) found:
 
 - [x] A member of the editors group sees Edit on GBVA Events events. Other members don't,
       and the endpoint refuses them (403) even if they call it directly.
-- [ ] Changing the title, chapter, Interest flag, date and time, location and description
+- [x] Changing the title, chapter, Interest flag, date and time, location and description
       saves to Google, and the dialog and calendar show the new values without a reload.
 - [x] After moving an event's time, everyone's Yes, Maybe and No are unchanged.
 - [ ] Save sends no email to anyone. The Discord thread gets its usual change notice.
 - [x] "Save and notify" emails each Yes and Maybe person once, and no group address, No or
       unanswered guest.
-- [ ] Adding, replacing and removing an image works. Other attachments stay. The new image
+- [x] Adding, replacing and removing an image works. Other attachments stay. The new image
       shows in the list, dialog and hover card.
 - [x] A series save changes the title for every occurrence, after warning about any that
       had their own. A date or time change offers
@@ -624,7 +639,7 @@ Earlier runs and throwaway events (no invitations) found:
 - [x] If another editor changes the same field first, the save is refused with a clear
       message. An RSVP arriving meanwhile doesn't block the save.
 - [x] Cancel, Escape and backdrop click ask before discarding changes, and only then.
-- [ ] Edit mode works by keyboard alone, and every control has a label.
+- [x] Edit mode works by keyboard alone, and every control has a label.
 - [x] Each save adds an audit entry with editor, event and field names.
 - [x] The privacy policy describes update emails.
 
