@@ -178,9 +178,13 @@ export class EditConflictApiError extends ApiRequestError {
 }
 
 /** Saves an event edit (PRD 018, R4). The image part comes in phase 4. */
-export async function saveEventEdit(edit: EventEditRequest): Promise<EventEditResponse> {
+export async function saveEventEdit(
+  edit: EventEditRequest,
+  image?: Blob,
+): Promise<EventEditResponse> {
   const form = new FormData();
   form.set("edit", JSON.stringify(edit));
+  if (image) form.set("image", image, image.type === "image/png" ? "image.png" : "image.jpg");
   try {
     return await request<EventEditResponse>("/api/calendar/event-edit", {
       method: "POST",

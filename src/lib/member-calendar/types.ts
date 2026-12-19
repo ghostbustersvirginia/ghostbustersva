@@ -88,6 +88,8 @@ export type SessionState =
         isOrganizer: boolean;
         /** In the event editors group: the dialog shows Edit (PRD 018, R1). */
         canEditEvents: boolean;
+        /** Editors can also change the hero image: the image folder is set up (R8.1). */
+        canEditEventImages: boolean;
       };
       clientId: string | null;
       discord: DiscordLinkState;
@@ -134,6 +136,16 @@ export interface EventChanges {
   location?: FieldChange<string>;
   /** Sanitized HTML, as `descriptionHtml`; "" for none. */
   description?: FieldChange<string>;
+  /**
+   * The hero image (R4.8, R4.9). `from` is the `image.version` the editor
+   * saw, or null for none. "set" comes with an `image` file part.
+   */
+  image?: ImageChange;
+}
+
+export interface ImageChange {
+  from: string | null;
+  to: "set" | "remove";
 }
 
 export type EventEditField = keyof EventChanges;
@@ -156,6 +168,8 @@ export interface EventEditResponse {
   replacedOverrides: number;
   /** After a time move, whether the RSVPs Google cleared were put back (R5.2). */
   rsvpRestore: "not-needed" | "restored" | "failed";
+  /** A new image: whether guests can open it in Google (link sharing, R4.8). */
+  imageSharing: "not-needed" | "shared" | "failed";
 }
 
 /** 409 when someone else changed a field first (R4.4). */

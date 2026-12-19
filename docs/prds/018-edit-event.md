@@ -494,6 +494,27 @@ Earlier runs and throwaway events (no invitations) found:
 - Tests: magic-byte check, attachment merge order, sharing failure reported but not
   fatal, trash on failed patch.
 
+**Done.**
+
+- `EventEditor/ImageDialog.tsx` (nested dialog: choose or drop, preview, Remove image,
+  Done, Cancel; its Escape and close stay inside it) and `resize-image.ts` (PNG, JPEG or
+  WebP in; anything over 2400 px or 4 MB is re-encoded as JPEG on white).
+- `changes.image` is `{ from: <image version the editor saw> | null, to: "set" | "remove" }`,
+  so a hero someone else changed is a conflict like any other field. Series saves count
+  occurrences with their own image too.
+- `event-edit.ts`: `imageTypeOf` (magic bytes), `imageFileName`, `mergeHeroAttachment`.
+  `google-api.ts`: `uploadDriveFile`, `shareDriveFileWithLink`, `trashDriveFile`.
+- The service uploads and shares before the sync lock, then patches with
+  `supportsAttachments`; any failure after the upload trashes it. A sharing failure
+  saves anyway and the dialog says guests can't open the image.
+- The session returns `canEditEventImages` (editor and `EVENT_IMAGES_FOLDER_ID` set);
+  without it the image stays read-only and the route refuses image changes.
+- Checked in Chrome on the test calendar in a narrow window: a 3200 px PNG became a
+  2400×1350 JPEG (74 KB) named `2026-12-23 RVA - [PRD 018 img] Cookout.jpg`, attached
+  first, shared "anyone with the link" and not discoverable, shown through the image proxy;
+  Escape in the image dialog closed only it; Remove image saved. Test event deleted and
+  upload trashed.
+
 ### Phase 5: Save and notify
 
 - `src/lib/member-calendar/server/event-edit-notify.ts`: recipients (people with Yes or

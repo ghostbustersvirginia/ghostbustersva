@@ -55,10 +55,16 @@ const EDIT = {
   changes: { location: { from: "Maymont", to: "Byrd Park" } },
 };
 
-function post(edit: unknown = EDIT, origin = "https://ghostbustersva.com", image = false) {
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+function post(
+  edit: unknown = EDIT,
+  origin = "https://ghostbustersva.com",
+  image: Uint8Array<ArrayBuffer> | null = null,
+) {
   const form = new FormData();
   form.set("edit", typeof edit === "string" ? edit : JSON.stringify(edit));
-  if (image) form.set("image", new Blob([new Uint8Array([0xff, 0xd8, 0xff])]), "a.jpg");
+  if (image) form.set("image", new Blob([image]), "a.jpg");
   const request = new Request("https://ghostbustersva.com/api/calendar/event-edit", {
     method: "POST",
     headers: { origin },
@@ -70,7 +76,13 @@ function post(edit: unknown = EDIT, origin = "https://ghostbustersva.com", image
 beforeEach(() => {
   state.check = { ok: true, session: { email: "officer@gmail.com" }, setCookie: null };
   state.limited = false;
-  state.outcome = { event: { id: "e1" }, replacedOverrides: 0, rsvpRestore: "not-needed" };
+  state.outcome = {
+    event: { id: "e1" },
+    replacedOverrides: 0,
+    rsvpRestore: "not-needed",
+    imageSharing: "not-needed",
+  };
+  vi.stubEnv("EVENT_IMAGES_FOLDER_ID", "folder-1");
   state.error = null;
   state.calls.length = 0;
 });
@@ -84,6 +96,7 @@ describe("POST /api/calendar/event-edit", () => {
       event: { id: "e1" },
       replacedOverrides: 0,
       rsvpRestore: "not-needed",
+      imageSharing: "not-needed",
     });
     expect(state.calls).toEqual([{ request: { ...EDIT }, editor: { email: "officer@gmail.com" } }]);
   });
@@ -111,12 +124,48 @@ describe("POST /api/calendar/event-edit", () => {
     expect((await post()).status).toBe(429);
   });
 
-  it("refuses bad edits, images and notify for now", async () => {
+  it("refuses bad edits, a stray image part, and notify for now", async () => {
     expect((await post("{nope")).status).toBe(400);
     expect((await post({ ...EDIT, changes: {} })).status).toBe(400);
     expect((await post({ ...EDIT, notify: true })).status).toBe(400);
-    expect((await post(EDIT, undefined, true)).status).toBe(400);
+    expect((await post(EDIT, undefined, JPEG)).status).toBe(400);
     expect(state.calls).toEqual([]);
+  });
+
+  const SET_IMAGE = { ...EDIT, changes: { image: { from: null, to: "set" } } };
+
+  it("passes a checked image to the save (R4.8)", async () => {
+    expect((await post(SET_IMAGE, undefined, JPEG)).status).toBe(200);
+    expect(state.calls).toEqual([
+      {
+        request: SET_IMAGE,
+        editor: { email: "officer@gmail.com" },
+        image: { bytes: JPEG, mimeType: "image/jpeg" },
+      },
+    ]);
+  });
+
+  it("checks the image's bytes, not its declared type", async () => {
+    const res = await post(SET_IMAGE, undefined, new TextEncoder().encode("<svg></svg>"));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ message: "Choose a PNG or JPEG image." });
+    expect((await post(SET_IMAGE)).status).toBe(400);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("refuses images over 4 MB with 413", async () => {
+    const big = new Uint8Array(4 * 1024 * 1024 + 1);
+    big.set(JPEG);
+    const res = await post(SET_IMAGE, undefined, big);
+    expect(res.status).toBe(413);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("refuses image changes when the image folder isn't set up (R8.1)", async () => {
+    vi.stubEnv("EVENT_IMAGES_FOLDER_ID", "");
+    const res = await post(SET_IMAGE, undefined, JPEG);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ message: "Image editing isn't set up." });
   });
 
   it("maps a conflict to 409 with the fields and the current event", async () => {

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { FaDiscord, FaPencil } from "react-icons/fa6";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FaDiscord, FaImage, FaPencil } from "react-icons/fa6";
 import { getChapter, GENERAL_SHORT } from "../../lib/member-calendar/chapters";
 import type {
   CalendarEvent,
+  EventChanges,
   EventEditField,
   EventEditResponse,
   EventEditScope,
@@ -20,6 +21,7 @@ import { EditActions, ScopeChoice } from "./EventEditor/EditActions";
 import EditableHeader from "./EventEditor/EditableHeader";
 import EditableLocation from "./EventEditor/EditableLocation";
 import EditableWhen from "./EventEditor/EditableWhen";
+import ImageDialog, { KEEP_IMAGE, type ImageChoice } from "./EventEditor/ImageDialog";
 import { useEventDraft } from "./EventEditor/useEventDraft";
 
 interface Props {
@@ -32,6 +34,8 @@ interface Props {
   distance?: string | null;
   /** The viewer is in the event editors group (PRD 018, R1). */
   canEdit?: boolean;
+  /** Editors can also change the hero image (R8.1). */
+  canEditImage?: boolean;
   /** An edit was saved (PRD 018, R3.9). */
   onEdited?: (event: CalendarEvent, scope: EventEditScope) => void;
 }
@@ -42,6 +46,12 @@ function savedMessage(result: EventEditResponse): { kind: "ok" | "error"; text: 
     return {
       kind: "error",
       text: "Saved, but Google cleared RSVPs when the time moved and some couldn't be put back. Check “Who's going” and ask people to RSVP again if needed.",
+    };
+  }
+  if (result.imageSharing === "failed") {
+    return {
+      kind: "error",
+      text: "Saved, but the new image couldn't be shared by link, so guests can't open it in Google Calendar. Share it from Google Drive, or try again.",
     };
   }
   const n = result.replacedOverrides;
@@ -59,6 +69,7 @@ const CONFLICT_NAMES: Record<EventEditField, string> = {
   when: "date and time",
   location: "location",
   description: "description",
+  image: "image",
 };
 
 const CHOICES: { value: Exclude<RsvpChoice, "remove">; label: string }[] = [
@@ -82,6 +93,7 @@ export default function EventDialog({
   home = null,
   distance = null,
   canEdit = false,
+  canEditImage = false,
   onEdited,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -100,9 +112,44 @@ export default function EventDialog({
   const [editMessage, setEditMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(
     null,
   );
+  const [imageChoice, setImageChoiceState] = useState<ImageChoice>(KEEP_IMAGE);
+  const [choosingImage, setChoosingImage] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
+  const imageButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const wasEditing = useRef(false);
+
+  /** Replaces the image choice, releasing the old preview's object URL. */
+  function setImageChoice(next: ImageChoice) {
+    setImageChoiceState((previous) => {
+      if (previous.action === "set" && previous !== next) URL.revokeObjectURL(previous.url);
+      return next;
+    });
+  }
+
+  // Release the preview when the dialog goes away.
+  const imageChoiceRef = useRef(imageChoice);
+  imageChoiceRef.current = imageChoice;
+  useEffect(
+    () => () => {
+      const last = imageChoiceRef.current;
+      if (last.action === "set") URL.revokeObjectURL(last.url);
+    },
+    [],
+  );
+
+  /** The draft's changes plus the image choice (R4.2). */
+  const changes = useMemo<EventChanges>(
+    () =>
+      imageChoice.action === "keep"
+        ? editor.changes
+        : {
+            ...editor.changes,
+            image: { from: editor.base.image?.version ?? null, to: imageChoice.action },
+          },
+    [editor.changes, editor.base, imageChoice],
+  );
+  const dirty = editor.dirty || imageChoice.action !== "keep";
 
   useEffect(() => {
     if (editing) titleInputRef.current?.focus();
@@ -112,6 +159,7 @@ export default function EventDialog({
 
   function startEditing() {
     editor.reset(event);
+    setImageChoice(KEEP_IMAGE);
     setConflicts([]);
     setEditMessage(null);
     setEditing(true);
@@ -119,6 +167,7 @@ export default function EventDialog({
 
   function stopEditing() {
     setEditing(false);
+    setChoosingImage(false);
     setDiscard(null);
     setChoosingScope(false);
     setConflicts([]);
@@ -126,12 +175,12 @@ export default function EventDialog({
 
   /** Close button, backdrop and Escape ask first when there are changes (R3.8). */
   function requestClose() {
-    if (editing && editor.dirty) setDiscard("close");
+    if (editing && dirty) setDiscard("close");
     else dialogRef.current?.close();
   }
 
   function requestCancel() {
-    if (editor.dirty) setDiscard("cancel");
+    if (dirty) setDiscard("cancel");
     else stopEditing();
   }
 
@@ -141,6 +190,7 @@ export default function EventDialog({
       return;
     }
     editor.reset(event);
+    setImageChoice(KEEP_IMAGE);
     stopEditing();
   }
 
@@ -151,10 +201,10 @@ export default function EventDialog({
       return;
     }
     setChoosingScope(true);
-    const fields = (["title", "location", "description"] as const).filter(
-      (f) => editor.changes[f] !== undefined,
+    const fields = (["title", "location", "description", "image"] as const).filter(
+      (f) => changes[f] !== undefined,
     );
-    if (editor.changes.when || fields.length === 0) {
+    if (changes.when || fields.length === 0) {
       setOwnValues({});
       return;
     }
@@ -171,14 +221,13 @@ export default function EventDialog({
     setSaving(true);
     setEditMessage(null);
     try {
-      const result = await saveEventEdit({
-        eventId: editor.base.id,
-        scope: editScope,
-        notify: false,
-        changes: editor.changes,
-      });
+      const result = await saveEventEdit(
+        { eventId: editor.base.id, scope: editScope, notify: false, changes },
+        imageChoice.action === "set" ? imageChoice.blob : undefined,
+      );
       onEdited?.(result.event, editScope);
       editor.reset(result.event);
+      setImageChoice(KEEP_IMAGE);
       stopEditing();
       setEditMessage(savedMessage(result));
     } catch (error) {
@@ -186,6 +235,8 @@ export default function EventDialog({
       if (onAuthError(error)) return;
       if (error instanceof EditConflictApiError) {
         editor.rebase(error.event, error.fields);
+        // Someone else changed the image: show theirs, and let the editor choose again.
+        if (error.fields.includes("image")) setImageChoice(KEEP_IMAGE);
         setConflicts(error.fields);
         setEditMessage({
           kind: "error",
@@ -251,6 +302,16 @@ export default function EventDialog({
   const titleId = `mc-dialog-title-${event.id}`;
   const { draft, problems } = editor;
   const rsvpLocked = pending !== null || editing;
+  // In edit mode the image shows the choice; the event's own image otherwise.
+  const shownEvent = editing ? editor.base : event;
+  const currentImageUrl = shownEvent.image ? eventImageUrl(shownEvent, 1200) : null;
+  const shownImageUrl =
+    editing && imageChoice.action === "set"
+      ? imageChoice.url
+      : editing && imageChoice.action === "remove"
+        ? null
+        : currentImageUrl;
+  const editImage = editing && canEditImage;
 
   return (
     <dialog
@@ -259,7 +320,7 @@ export default function EventDialog({
       aria-labelledby={titleId}
       onClose={onClose}
       onCancel={(e) => {
-        if (editing && editor.dirty) {
+        if (editing && dirty) {
           e.preventDefault();
           setDiscard("close");
         }
@@ -282,7 +343,7 @@ export default function EventDialog({
               onChange={editor.update}
             />
             <EditActions
-              canSave={editor.dirty && editor.valid && !choosingScope}
+              canSave={dirty && editor.valid && !choosingScope}
               saving={saving}
               onCancel={requestCancel}
               onSave={startSave}
@@ -335,7 +396,7 @@ export default function EventDialog({
         {discard && <DiscardPrompt onKeep={() => setDiscard(null)} onDiscard={confirmDiscard} />}
         {editing && choosingScope && !discard && (
           <ScopeChoice
-            whenChanged={Boolean(editor.changes.when)}
+            whenChanged={Boolean(changes.when)}
             ownValues={ownValues}
             saving={saving}
             onChoose={save}
@@ -350,16 +411,59 @@ export default function EventDialog({
           )}
         </div>
 
-        {event.image && (
-          <img
-            className="mc-dialog__image"
-            src={eventImageUrl(event, 1200) ?? undefined}
-            srcSet={`${eventImageUrl(event, 640)} 640w, ${eventImageUrl(event, 1200)} 1200w`}
-            sizes="(max-width: 700px) 100vw, 640px"
-            alt={event.title}
-            decoding="async"
-            onError={(e) => {
-              e.currentTarget.hidden = true;
+        {shownImageUrl && (
+          <div className={`mc-dialog__figure${conflicts.includes("image") ? " is-conflict" : ""}`}>
+            <img
+              key={shownImageUrl}
+              className="mc-dialog__image"
+              src={shownImageUrl}
+              srcSet={
+                shownImageUrl === currentImageUrl
+                  ? `${eventImageUrl(shownEvent, 640)} 640w, ${eventImageUrl(shownEvent, 1200)} 1200w`
+                  : undefined
+              }
+              sizes="(max-width: 700px) 100vw, 640px"
+              alt={event.title}
+              decoding="async"
+              onError={(e) => {
+                e.currentTarget.hidden = true;
+              }}
+            />
+            {editImage && (
+              <button
+                ref={imageButtonRef}
+                type="button"
+                className="mc-btn mc-btn--small mc-dialog__image-btn"
+                onClick={() => setChoosingImage(true)}
+              >
+                <FaImage aria-hidden="true" /> Change image
+              </button>
+            )}
+          </div>
+        )}
+        {editImage && !shownImageUrl && (
+          <button
+            ref={imageButtonRef}
+            type="button"
+            className={`mc-image-placeholder${conflicts.includes("image") ? " is-conflict" : ""}`}
+            onClick={() => setChoosingImage(true)}
+          >
+            <FaImage aria-hidden="true" />
+            {imageChoice.action === "remove" ? "Image removed. Add image" : "Add image"}
+          </button>
+        )}
+        {choosingImage && (
+          <ImageDialog
+            currentUrl={currentImageUrl}
+            choice={imageChoice}
+            onDone={(choice) => {
+              setImageChoice(choice);
+              setChoosingImage(false);
+              requestAnimationFrame(() => imageButtonRef.current?.focus());
+            }}
+            onCancel={() => {
+              setChoosingImage(false);
+              requestAnimationFrame(() => imageButtonRef.current?.focus());
             }}
           />
         )}

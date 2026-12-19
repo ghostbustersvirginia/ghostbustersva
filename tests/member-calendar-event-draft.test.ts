@@ -16,9 +16,14 @@ import {
   countOwnValues,
   EditValidationError,
   findConflicts,
+  imageFileName,
+  imageTypeOf,
+  mergeHeroAttachment,
   parseEditRequest,
   restoredAttendees,
 } from "../src/lib/member-calendar/server/event-edit";
+import { heroImageVersion } from "../src/lib/member-calendar/server/logic";
+import { targetSize } from "../src/components/MemberCalendar/EventEditor/resize-image";
 import type { GoogleEvent } from "../src/lib/member-calendar/server/google-api";
 import type { CalendarEvent } from "../src/lib/member-calendar/types";
 
@@ -350,5 +355,110 @@ describe("countOwnValues (R4.6) and auditEntry (R4.12)", () => {
       notified: false,
     });
     expect(JSON.stringify(entry)).not.toContain("secret");
+  });
+});
+
+describe("images (R4.8, R4.9)", () => {
+  const HERO = {
+    fileId: "h",
+    fileUrl: "https://drive/h",
+    title: "Hero.jpg",
+    mimeType: "image/jpeg",
+  };
+  const FLYER = {
+    fileId: "f",
+    fileUrl: "https://drive/f",
+    title: "Flyer.pdf",
+    mimeType: "application/pdf",
+  };
+  const NEW = { fileUrl: "https://drive/new", title: "New.png", mimeType: "image/png" };
+
+  it("reads the type from the first bytes", () => {
+    expect(imageTypeOf(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
+      "image/png",
+    );
+    expect(imageTypeOf(new Uint8Array([0xff, 0xd8, 0xff, 0xdb]))).toBe("image/jpeg");
+    expect(imageTypeOf(new TextEncoder().encode("GIF89a"))).toBeNull();
+    expect(imageTypeOf(new Uint8Array([0x89, 0x50]))).toBeNull();
+  });
+
+  it("puts the new hero first, drops the old one, keeps the rest in order", () => {
+    const pdf2 = { ...FLYER, fileId: "f2", title: "Map.pdf" };
+    expect(mergeHeroAttachment([FLYER, HERO, pdf2], NEW).map((a) => a.title)).toEqual([
+      "New.png",
+      "Flyer.pdf",
+      "Map.pdf",
+    ]);
+    expect(mergeHeroAttachment([HERO, FLYER], null)).toEqual([
+      { fileUrl: "https://drive/f", title: "Flyer.pdf", mimeType: "application/pdf" },
+    ]);
+    expect(mergeHeroAttachment(undefined, NEW)).toEqual([NEW]);
+  });
+
+  it("only replaces the first image; a second image stays as an attachment", () => {
+    const second = { ...HERO, fileId: "h2", title: "Second.jpg" };
+    expect(mergeHeroAttachment([HERO, second], NEW).map((a) => a.title)).toEqual([
+      "New.png",
+      "Second.jpg",
+    ]);
+  });
+
+  it("names uploads by date and title, safe for Drive", () => {
+    const event = {
+      id: "e",
+      summary: 'RVA - Picnic / BBQ: "fun"',
+      start: { dateTime: "2027-01-03T18:00:00-05:00" },
+    } as GoogleEvent;
+    expect(imageFileName(event, "image/jpeg")).toBe("2027-01-03 RVA - Picnic BBQ fun.jpg");
+    expect(imageFileName({ id: "e", start: { date: "2027-02-01" } }, "image/png")).toBe(
+      "2027-02-01 Event.png",
+    );
+  });
+
+  it("parses and checks image changes", () => {
+    const base = { eventId: "e1", scope: "single" };
+    expect(
+      parseEditRequest({ ...base, changes: { image: { from: "v1", to: "remove" } } }).changes,
+    ).toEqual({ image: { from: "v1", to: "remove" } });
+    expect(() =>
+      parseEditRequest({ ...base, changes: { image: { from: null, to: "remove" } } }),
+    ).toThrow(/no image/);
+    expect(() => parseEditRequest({ ...base, changes: { image: { to: "set" } } })).toThrow(
+      EditValidationError,
+    );
+    expect(() =>
+      parseEditRequest({ ...base, changes: { image: { from: null, to: "replace" } } }),
+    ).toThrow(EditValidationError);
+  });
+
+  it("flags a conflict when the hero changed since the editor opened it", () => {
+    const event = { id: "e", attachments: [HERO] } as GoogleEvent;
+    const version = heroImageVersion(HERO);
+    expect(findConflicts(event, { image: { from: version, to: "remove" } })).toEqual([]);
+    expect(findConflicts(event, { image: { from: null, to: "set" } })).toEqual(["image"]);
+  });
+
+  it("writes attachments only for an image change", () => {
+    const event = { id: "e", attachments: [HERO, FLYER] } as GoogleEvent;
+    expect(buildEventPatch({ location: { from: "", to: "x" } }, event)).toEqual({ location: "x" });
+    expect(
+      buildEventPatch({ image: { from: heroImageVersion(HERO), to: "remove" } }, event),
+    ).toEqual({
+      attachments: [
+        { fileUrl: "https://drive/f", title: "Flyer.pdf", mimeType: "application/pdf" },
+      ],
+    });
+  });
+
+  it("shrinks the long edge to 2400 px, keeping the aspect", () => {
+    expect(targetSize(4800, 3200)).toEqual({ width: 2400, height: 1600 });
+    expect(targetSize(1000, 3000)).toEqual({ width: 800, height: 2400 });
+    expect(targetSize(1200, 800)).toEqual({ width: 1200, height: 800 });
+  });
+
+  it("counts occurrences with their own image", () => {
+    const master = { id: "m", attachments: [HERO] } as GoogleEvent;
+    const own = { id: "m_2", attachments: [FLYER] } as GoogleEvent;
+    expect(countOwnValues(master, [master, own], { image: { from: null, to: "set" } })).toBe(1);
   });
 });

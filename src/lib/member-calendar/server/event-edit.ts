@@ -19,12 +19,12 @@ import type {
   EventWhen,
   FieldChange,
 } from "../types";
-import type { GoogleAttendee, GoogleEvent } from "./google-api";
-import { normalizeEmail, sanitizeDescription } from "./logic";
+import type { GoogleAttachment, GoogleAttendee, GoogleEvent } from "./google-api";
+import { heroAttachment, heroImageVersion, normalizeEmail, sanitizeDescription } from "./logic";
 
 export class EditValidationError extends Error {}
 
-const FIELDS: readonly EventEditField[] = ["title", "when", "location", "description"];
+const FIELDS: readonly EventEditField[] = ["title", "when", "location", "description", "image"];
 const SCOPES: readonly EventEditScope[] = ["single", "series"];
 
 /* --- Parsing the request ------------------------------------------------ */
@@ -80,6 +80,14 @@ export function parseEditRequest(input: unknown): EventEditRequest {
     if (!from || !to) throw new EditValidationError("Bad request.");
     changes.when = { from, to };
   }
+  if (raw.image !== undefined) {
+    const image = isObject(raw.image) ? raw.image : {};
+    const from = image.from === null || typeof image.from === "string" ? image.from : undefined;
+    if (from === undefined || (image.to !== "set" && image.to !== "remove")) {
+      throw new EditValidationError("Bad request.");
+    }
+    changes.image = { from, to: image.to };
+  }
 
   const request: EventEditRequest = {
     eventId,
@@ -115,7 +123,59 @@ export function validateEdit(request: EventEditRequest): void {
   if (changes.description && changes.description.to.length > MAX_DESCRIPTION_LENGTH) {
     throw new EditValidationError("The description is too long for Google Calendar.");
   }
+  if (changes.image?.to === "remove" && changes.image.from === null) {
+    throw new EditValidationError("This event has no image to remove.");
+  }
 }
+
+/* --- Images (R4.8, R4.9) ------------------------------------------------ */
+
+/** The type from the file's first bytes, not what the browser declared. */
+export function imageTypeOf(bytes: Uint8Array): "image/png" | "image/jpeg" | null {
+  const starts = (signature: number[]) => signature.every((byte, i) => bytes[i] === byte);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
+  return null;
+}
+
+/** `YYYY-MM-DD <title>.jpg`, safe as a Drive file name. */
+export function imageFileName(event: GoogleEvent, mimeType: string): string {
+  const date = (event.start?.dateTime ?? event.start?.date ?? "").slice(0, 10);
+  const title = (event.summary ?? "Event")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  const extension = mimeType === "image/png" ? "png" : "jpg";
+  return `${[date, title].filter(Boolean).join(" ")}.${extension}`;
+}
+
+/** An attachment as the PATCH takes it; `fileId` is read-only in Google. */
+const writable = ({ fileUrl, title, mimeType, iconLink }: GoogleAttachment): GoogleAttachment => ({
+  fileUrl,
+  ...(title ? { title } : {}),
+  ...(mimeType ? { mimeType } : {}),
+  ...(iconLink ? { iconLink } : {}),
+});
+
+/**
+ * The attachments with the hero replaced by `hero` (or removed when null):
+ * the new image first, every other attachment kept in order.
+ */
+export function mergeHeroAttachment(
+  attachments: GoogleAttachment[] | undefined,
+  hero: GoogleAttachment | null,
+): GoogleAttachment[] {
+  const list = attachments ?? [];
+  const current = heroAttachment({ attachments: list });
+  const others = list.filter((attachment) => attachment !== current).map(writable);
+  return hero ? [writable(hero), ...others] : others;
+}
+
+const imageVersionOf = (event: GoogleEvent): string | null => {
+  const hero = heroAttachment(event);
+  return hero ? heroImageVersion(hero) : null;
+};
 
 /* --- Conflicts (R4.4) --------------------------------------------------- */
 
@@ -129,6 +189,7 @@ export function currentValues(event: GoogleEvent) {
     when: start && end ? whenFromEvent(start, end, allDay) : null,
     location: (event.location ?? "").trim(),
     description: sanitizeDescription(event.description) ?? "",
+    image: imageVersionOf(event),
   };
 }
 
@@ -146,14 +207,27 @@ export function findConflicts(current: GoogleEvent, changes: EventChanges): Even
   if (changes.description && changes.description.from !== values.description) {
     conflicts.push("description");
   }
+  if (changes.image && changes.image.from !== values.image) conflicts.push("image");
   return conflicts;
 }
 
 /* --- The PATCH body (R4.5, R4.7) ---------------------------------------- */
 
-/** Only the changed fields. Never `attendees`; the description is sanitized first. */
-export function buildEventPatch(changes: EventChanges): Record<string, unknown> {
+/**
+ * Only the changed fields. Never `attendees`; the description is sanitized
+ * first. An image change rewrites `attachments` from `target`'s, with
+ * `newHero` (the upload) first, or the hero removed.
+ */
+export function buildEventPatch(
+  changes: EventChanges,
+  target?: GoogleEvent,
+  newHero: GoogleAttachment | null = null,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {};
+  if (changes.image) {
+    if (changes.image.to === "set" && !newHero) throw new Error("An image change needs the upload");
+    body.attachments = mergeHeroAttachment(target?.attachments, newHero);
+  }
   if (changes.title) body.summary = changes.title.to.trim();
   if (changes.location) body.location = changes.location.to.trim();
   if (changes.description) body.description = sanitizeDescription(changes.description.to) ?? "";
@@ -179,7 +253,8 @@ export function countOwnValues(
     return (
       (changes.title && own.title !== series.title) ||
       (changes.location && own.location !== series.location) ||
-      (changes.description && own.description !== series.description)
+      (changes.description && own.description !== series.description) ||
+      (changes.image && own.image !== series.image)
     );
   }).length;
 }

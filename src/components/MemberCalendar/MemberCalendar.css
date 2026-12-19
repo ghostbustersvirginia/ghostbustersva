@@ -1495,6 +1495,118 @@
   gap: var(--space-xs);
 }
 
+/* The hero image in edit mode (R3.2, R3.6). */
+.mc-dialog__figure {
+  position: relative;
+  border-radius: var(--radius-md);
+}
+
+.mc-dialog__image-btn {
+  position: absolute;
+  right: var(--space-sm);
+  bottom: var(--space-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  box-shadow: var(--shadow-elevated-soft);
+}
+
+.mc-image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 10rem;
+  margin-top: var(--space-sm);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mc-image-placeholder:hover,
+.mc-image-placeholder:focus-visible {
+  border-color: var(--color-gb-green);
+  color: var(--color-text);
+}
+
+.mc-image-dialog {
+  margin: auto;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: var(--space-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-elevated-soft);
+  font-family: var(--font-body);
+}
+
+.mc-image-dialog::backdrop {
+  background: var(--color-overlay-dark-soft);
+}
+
+.mc-image-dialog__title {
+  margin: 0 0 var(--space-sm);
+  font-size: 1.1rem;
+}
+
+.mc-image-drop {
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: center;
+  padding: var(--space-sm);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+
+.mc-image-drop.is-dragging {
+  border-color: var(--color-gb-green);
+  background: var(--color-surface-alt);
+}
+
+.mc-image-drop__preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.mc-image-drop__empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 10rem;
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.mc-image-drop__hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.mc-image-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+}
+
+.mc-image-dialog__spacer {
+  flex: 1;
+}
+
 /* RSVP and "Who's going" stay visible but inactive while editing (R3.4). */
 .mc-dialog.is-editing .mc-rsvp,
 .mc-dialog.is-editing .mc-attendees {

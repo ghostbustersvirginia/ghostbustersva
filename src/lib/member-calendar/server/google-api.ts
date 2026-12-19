@@ -69,6 +69,7 @@ export interface GoogleAttachment {
   fileUrl?: string;
   mimeType?: string;
   title?: string;
+  iconLink?: string;
 }
 
 export interface GoogleEvent {
@@ -371,4 +372,77 @@ export async function downloadDriveFile(fileId: string): Promise<ArrayBuffer> {
     throw new GoogleApiError(res.status, text.slice(0, 200));
   }
   return res.arrayBuffer();
+}
+
+/* --- Uploaded event images (PRD 018, R4.8) ---------------------------- */
+/* As calendar-automation@ (delegated, drive.file), which can only see    */
+/* the files it creates. The service account keeps reading them as above. */
+
+const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
+
+export interface DriveUpload {
+  id: string;
+  name: string;
+  mimeType: string;
+  webViewLink?: string;
+}
+
+/** Uploads an image into a folder, in a shared drive or not. */
+export async function uploadDriveFile(
+  folderId: string,
+  name: string,
+  mimeType: string,
+  bytes: Uint8Array,
+): Promise<DriveUpload> {
+  const boundary = `gbva-${crypto.randomUUID()}`;
+  const metadata = JSON.stringify({ name, mimeType, parents: [folderId] });
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
+        `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    ),
+    bytes,
+    Buffer.from(`\r\n--${boundary}--`),
+  ]);
+  const params = new URLSearchParams({
+    uploadType: "multipart",
+    supportsAllDrives: "true",
+    fields: "id,name,mimeType,webViewLink",
+  });
+  const { data } = await googleFetch<DriveUpload>(`${DRIVE_UPLOAD}?${params}`, [SCOPES.driveFile], {
+    method: "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  if (!data) throw new GoogleApiError(500, "Empty upload response");
+  return data;
+}
+
+/**
+ * Anyone with the link can view the file, not discoverable in search. Guests
+ * sign in with personal accounts outside the folder's sharing, and attaching
+ * a file to an event doesn't share it (R4.8, phase 0 check 9b).
+ */
+export async function shareDriveFileWithLink(fileId: string): Promise<void> {
+  await googleFetch(
+    `${DRIVE_BASE}/${encodeURIComponent(fileId)}/permissions?supportsAllDrives=true`,
+    [SCOPES.driveFile],
+    {
+      method: "POST",
+      body: JSON.stringify({ type: "anyone", role: "reader", allowFileDiscovery: false }),
+    },
+  );
+}
+
+/**
+ * Moves a file to the trash. In a shared drive a Contributor can trash files
+ * but not delete them (DELETE answers 404); the drive empties its trash after
+ * 30 days.
+ */
+export async function trashDriveFile(fileId: string): Promise<void> {
+  await googleFetch(
+    `${DRIVE_BASE}/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id`,
+    [SCOPES.driveFile],
+    { method: "PATCH", body: JSON.stringify({ trashed: true }) },
+  );
 }

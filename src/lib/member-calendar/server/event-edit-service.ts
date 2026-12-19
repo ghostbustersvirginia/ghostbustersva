@@ -5,6 +5,9 @@
  * date or time moved, Google clears every RSVP, so a second silent PATCH puts
  * them back (R5.2). Both writes run inside the sync lock, so the webhook sync
  * never sees the cleared RSVPs (R5.3).
+ *
+ * A new image is uploaded to Drive and shared by link before the lock, so the
+ * lock isn't held during the upload, and trashed if the save then fails (R4.8).
  */
 import type { EventChanges, EventEditField, EventEditRequest } from "../types";
 import { memberEnv } from "./env";
@@ -14,6 +17,7 @@ import {
   countOwnValues,
   EditValidationError,
   findConflicts,
+  imageFileName,
   restoredAttendees,
 } from "./event-edit";
 import {
@@ -22,6 +26,10 @@ import {
   listEventInstances,
   patchEvent,
   patchEventAttendees,
+  shareDriveFileWithLink,
+  trashDriveFile,
+  uploadDriveFile,
+  type GoogleAttachment,
   type GoogleEvent,
 } from "./google-api";
 import { eventFingerprint, isOrganizedBy, normalizeEmail, statusOf } from "./logic";
@@ -53,6 +61,13 @@ export interface EventEditOutcome {
   event: GoogleEvent;
   replacedOverrides: number;
   rsvpRestore: "not-needed" | "restored" | "failed";
+  imageSharing: "not-needed" | "shared" | "failed";
+}
+
+/** A checked PNG or JPEG from the request's `image` part. */
+export interface ImageUpload {
+  bytes: Uint8Array;
+  mimeType: "image/png" | "image/jpeg";
 }
 
 const is412 = (error: unknown) => error instanceof GoogleApiError && error.status === 412;
@@ -80,6 +95,7 @@ async function patchWithRetry(
   calendarId: string,
   selected: GoogleEvent,
   request: EventEditRequest,
+  newHero: GoogleAttachment | null,
 ): Promise<{ before: GoogleEvent; saved: GoogleEvent; replacedOverrides: number }> {
   let opened = selected;
   for (let attempt = 1; ; attempt++) {
@@ -98,7 +114,8 @@ async function patchWithRetry(
         calendarId,
         target.id,
         target.etag,
-        buildEventPatch(request.changes),
+        buildEventPatch(request.changes, target, newHero),
+        { supportsAttachments: Boolean(request.changes.image) },
       );
       return { before: target, saved, replacedOverrides };
     } catch (error) {
@@ -168,7 +185,7 @@ async function restoreResponses(
  */
 export async function seriesOwnValues(
   eventId: string,
-  fields: ("title" | "location" | "description")[],
+  fields: ("title" | "location" | "description" | "image")[],
 ): Promise<Record<string, number>> {
   const calendarId = memberEnv.calendarId();
   const selected = await readOrThrow(calendarId, eventId);
@@ -178,19 +195,92 @@ export async function seriesOwnValues(
   return Object.fromEntries(
     fields.map((field) => [
       field,
-      countOwnValues(master, instances, { [field]: { from: "", to: "" } }),
+      countOwnValues(master, instances, {
+        [field]: field === "image" ? { from: null, to: "set" } : { from: "", to: "" },
+      }),
     ]),
   );
+}
+
+/**
+ * Uploads the new hero into the image folder and shares it by link. Sharing
+ * failing doesn't stop the save; the result says so (R4.8).
+ */
+async function uploadHero(
+  calendarId: string,
+  request: EventEditRequest,
+  image: ImageUpload,
+): Promise<{ fileId: string; hero: GoogleAttachment; sharing: "shared" | "failed" }> {
+  const folderId = memberEnv.eventImagesFolderId();
+  if (!folderId) throw new EditValidationError("Image editing isn't set up.");
+  const opened = await readOrThrow(calendarId, request.eventId);
+  assertEditable(opened, calendarId);
+  // Named for the event as it will be saved.
+  const named: GoogleEvent = {
+    ...opened,
+    summary: request.changes.title?.to.trim() ?? opened.summary,
+    start: request.changes.when
+      ? (buildEventPatch({ when: request.changes.when }).start as GoogleEvent["start"])
+      : opened.start,
+  };
+  const file = await uploadDriveFile(
+    folderId,
+    imageFileName(named, image.mimeType),
+    image.mimeType,
+    image.bytes,
+  );
+  let sharing: "shared" | "failed" = "shared";
+  try {
+    await shareDriveFileWithLink(file.id);
+  } catch (error) {
+    sharing = "failed";
+    console.error(`[member-calendar] image link sharing failed event=${request.eventId}:`, error);
+  }
+  return {
+    fileId: file.id,
+    hero: {
+      fileUrl: file.webViewLink ?? `https://drive.google.com/open?id=${file.id}`,
+      title: file.name,
+      mimeType: file.mimeType,
+    },
+    sharing,
+  };
 }
 
 export async function applyEventEdit(input: {
   request: EventEditRequest;
   editor: { email: string };
+  image?: ImageUpload;
 }): Promise<EventEditOutcome> {
   const { request } = input;
   const calendarId = memberEnv.calendarId();
   const editor = normalizeEmail(input.editor.email);
+  if (request.changes.image?.to === "set" && !input.image) {
+    throw new EditValidationError("Choose an image to upload.");
+  }
 
+  const upload =
+    request.changes.image?.to === "set" && input.image
+      ? await uploadHero(calendarId, request, input.image)
+      : null;
+  try {
+    return await saveEdit(calendarId, request, editor, upload);
+  } catch (error) {
+    if (upload) {
+      await trashDriveFile(upload.fileId).catch((trashError: unknown) =>
+        console.error(`[member-calendar] couldn't trash an unused upload:`, trashError),
+      );
+    }
+    throw error;
+  }
+}
+
+async function saveEdit(
+  calendarId: string,
+  request: EventEditRequest,
+  editor: string,
+  upload: { hero: GoogleAttachment; sharing: "shared" | "failed" } | null,
+): Promise<EventEditOutcome> {
   const outcome = await withSyncLock(async () => {
     const selected = await readOrThrow(calendarId, request.eventId);
     if (request.scope === "series" && !selected.recurringEventId) {
@@ -202,6 +292,7 @@ export async function applyEventEdit(input: {
       calendarId,
       selected,
       request,
+      upload?.hero ?? null,
     );
 
     let event = saved;
@@ -213,7 +304,12 @@ export async function applyEventEdit(input: {
     }
     // After a series save, show the occurrence the editor opened.
     if (request.scope === "series") event = await readOrThrow(calendarId, selected.id);
-    return { event, replacedOverrides, rsvpRestore };
+    return {
+      event,
+      replacedOverrides,
+      rsvpRestore,
+      imageSharing: upload?.sharing ?? ("not-needed" as const),
+    };
   }, 15_000);
 
   // The editor doesn't see "Changed since you RSVP'd" for their own edit (R4.11).
@@ -232,7 +328,7 @@ export async function applyEventEdit(input: {
   console.info(
     `[member-calendar] event edit event=${request.eventId} scope=${request.scope} ` +
       `fields=${Object.keys(request.changes).join(",")} overrides=${outcome.replacedOverrides} ` +
-      `rsvpRestore=${outcome.rsvpRestore}`,
+      `rsvpRestore=${outcome.rsvpRestore} imageSharing=${outcome.imageSharing}`,
   );
   return outcome;
 }

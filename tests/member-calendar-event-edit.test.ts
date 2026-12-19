@@ -13,6 +13,10 @@ const google = vi.hoisted(() => ({
   /** Runs after each event PATCH, like Google clearing RSVPs on a time move. */
   afterPatch: null as null | ((event: Record<string, unknown>) => void),
   etag: 1,
+  uploads: [] as { folderId: string; name: string; mimeType: string; size: number }[],
+  shared: [] as string[],
+  trashed: [] as string[],
+  failShare: false,
 }));
 const store = vi.hoisted(() => ({
   fingerprints: [] as string[],
@@ -22,7 +26,7 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/lib/member-calendar/server/env", () => ({
-  memberEnv: { calendarId: () => CAL },
+  memberEnv: { calendarId: () => CAL, eventImagesFolderId: () => "folder-1" },
 }));
 
 vi.mock("../src/lib/member-calendar/server/google-api", async (importOriginal) => {
@@ -48,6 +52,23 @@ vi.mock("../src/lib/member-calendar/server/google-api", async (importOriginal) =
       bump(event);
       google.afterPatch?.(event);
       return clone(event);
+    },
+    uploadDriveFile: async (
+      folderId: string,
+      name: string,
+      mimeType: string,
+      bytes: Uint8Array,
+    ) => {
+      google.uploads.push({ folderId, name, mimeType, size: bytes.length });
+      const id = `file-${google.uploads.length}`;
+      return { id, name, mimeType, webViewLink: `https://drive.google.com/file/d/${id}/view` };
+    },
+    shareDriveFileWithLink: async (fileId: string) => {
+      if (google.failShare) throw new actual.GoogleApiError(403, "sharing off");
+      google.shared.push(fileId);
+    },
+    trashDriveFile: async (fileId: string) => {
+      google.trashed.push(fileId);
     },
     patchEventAttendees: async (_cal: string, id: string, etag: string, attendees: unknown[]) => {
       if (store.lockDepth > 0) store.writesInsideLock++;
@@ -134,6 +155,10 @@ beforeEach(() => {
   google.failAttendees.length = 0;
   google.afterPatch = null;
   google.etag = 1;
+  google.uploads.length = 0;
+  google.shared.length = 0;
+  google.trashed.length = 0;
+  google.failShare = false;
   store.fingerprints.length = 0;
   store.audit.length = 0;
   store.writesInsideLock = 0;
@@ -250,5 +275,109 @@ describe("applyEventEdit", () => {
     await expect(
       edit({ scope: "series", changes: { location: { from: "Maymont", to: "x" } } }),
     ).rejects.toThrow(/isn't part of a series/);
+  });
+});
+
+describe("applyEventEdit with an image (R4.8, R4.9)", () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+  const FLYER = {
+    fileId: "pdf",
+    fileUrl: "https://drive/pdf",
+    title: "Flyer.pdf",
+    mimeType: "application/pdf",
+  };
+  const OLD_HERO = {
+    fileId: "old",
+    fileUrl: "https://drive/old",
+    title: "Old.jpg",
+    mimeType: "image/jpeg",
+  };
+
+  const setImage = (from: string | null) =>
+    applyEventEdit({
+      request: {
+        eventId: "e1",
+        scope: "single",
+        notify: false,
+        changes: { image: { from, to: "set" } },
+      },
+      editor: { email: "officer@gmail.com" },
+      image: { bytes: PNG, mimeType: "image/png" },
+    });
+
+  it("uploads, shares by link, and puts the new image first with other attachments kept", async () => {
+    seed({ attachments: [FLYER] });
+    const outcome = await setImage(null);
+    expect(google.uploads).toEqual([
+      {
+        folderId: "folder-1",
+        name: "2027-01-03 RVA - Picnic.png",
+        mimeType: "image/png",
+        size: 10,
+      },
+    ]);
+    expect(google.shared).toEqual(["file-1"]);
+    expect(google.patches[0].body.attachments).toEqual([
+      {
+        fileUrl: "https://drive.google.com/file/d/file-1/view",
+        title: "2027-01-03 RVA - Picnic.png",
+        mimeType: "image/png",
+      },
+      { fileUrl: "https://drive/pdf", title: "Flyer.pdf", mimeType: "application/pdf" },
+    ]);
+    expect(outcome.imageSharing).toBe("shared");
+    expect(google.trashed).toEqual([]);
+    expect(store.audit).toEqual([expect.objectContaining({ fields: ["image"] })]);
+  });
+
+  it("replaces the previous hero and leaves its Drive file alone", async () => {
+    const { heroImageVersion } = await import("../src/lib/member-calendar/server/logic");
+    seed({ attachments: [OLD_HERO, FLYER] });
+    await setImage(heroImageVersion(OLD_HERO));
+    const titles = (google.patches[0].body.attachments as { title: string }[]).map((a) => a.title);
+    expect(titles).toEqual(["2027-01-03 RVA - Picnic.png", "Flyer.pdf"]);
+    expect(google.trashed).toEqual([]);
+  });
+
+  it("still saves when link sharing fails, and says so", async () => {
+    seed();
+    google.failShare = true;
+    const outcome = await setImage(null);
+    expect(outcome.imageSharing).toBe("failed");
+    expect(google.patches).toHaveLength(1);
+  });
+
+  it("trashes the upload when the save fails", async () => {
+    seed();
+    google.failPatch.push(500);
+    await expect(setImage(null)).rejects.toMatchObject({ status: 500 });
+    expect(google.trashed).toEqual(["file-1"]);
+  });
+
+  it("trashes the upload on a conflict: someone else changed the image", async () => {
+    seed({ attachments: [OLD_HERO] });
+    await expect(setImage(null)).rejects.toBeInstanceOf(EditConflictError);
+    expect(google.patches).toEqual([]);
+    expect(google.trashed).toEqual(["file-1"]);
+  });
+
+  it("removes the hero and keeps the other attachments", async () => {
+    const { heroImageVersion } = await import("../src/lib/member-calendar/server/logic");
+    seed({ attachments: [OLD_HERO, FLYER] });
+    const outcome = await edit({
+      changes: { image: { from: heroImageVersion(OLD_HERO), to: "remove" } },
+    });
+    expect(google.uploads).toEqual([]);
+    expect(google.patches[0].body.attachments).toEqual([
+      { fileUrl: "https://drive/pdf", title: "Flyer.pdf", mimeType: "application/pdf" },
+    ]);
+    expect(outcome.imageSharing).toBe("not-needed");
+  });
+
+  it("refuses a set without the image part", async () => {
+    seed();
+    await expect(edit({ changes: { image: { from: null, to: "set" } } })).rejects.toThrow(
+      /Choose an image/,
+    );
   });
 });

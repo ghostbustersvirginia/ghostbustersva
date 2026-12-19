@@ -14,6 +14,10 @@ export const MAX_TITLE_LENGTH = 200;
 export const MAX_LOCATION_LENGTH = 1000;
 /** Google's own description limit is about 8,000 characters. */
 export const MAX_DESCRIPTION_LENGTH = 8000;
+/** Uploaded images, under Vercel's 4.5 MB request limit (R4.8). */
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+/** Longest edge the browser shrinks images to before upload (R4.8). */
+export const MAX_IMAGE_EDGE = 2400;
 
 export interface EventDraft {
   chapter: ChapterKey | null;
@@ -254,6 +258,8 @@ const FIELD_KEYS: Record<keyof EventChanges, (keyof EventDraft)[]> = {
   when: ["allDay", "startDate", "startTime", "endDate", "endTime"],
   location: ["location"],
   description: ["descriptionHtml"],
+  // The image choice lives outside the draft; the dialog resets it.
+  image: [],
 };
 
 /**

@@ -121,6 +121,7 @@ interface Props {
   onAuthError: (error: unknown) => boolean;
   /** The viewer can edit events (PRD 018, R1). */
   canEditEvents?: boolean;
+  canEditEventImages?: boolean;
   /** Rendered at the right end of the toolbar. Only used if the page header has no user-menu slot. */
   toolbarEnd?: ReactNode;
 }
@@ -150,7 +151,12 @@ function writeEventParam(id: string | null) {
   window.history.replaceState(null, "", url);
 }
 
-export default function CalendarView({ onAuthError, toolbarEnd, canEditEvents = false }: Props) {
+export default function CalendarView({
+  onAuthError,
+  toolbarEnd,
+  canEditEvents = false,
+  canEditEventImages = false,
+}: Props) {
   const calendarRef = useRef<CalendarRef>(null);
   const [hidden, setHidden] = useState<Set<ChapterKey>>(() => loadHiddenChapters());
   // Past events are hidden until the member turns them on.
@@ -907,6 +913,7 @@ export default function CalendarView({ onAuthError, toolbarEnd, canEditEvents = 
           onUpdated={handleUpdated}
           onAuthError={onAuthError}
           canEdit={canEditEvents}
+          canEditImage={canEditEventImages}
           onEdited={handleEdited}
           home={home}
           distance={distanceFor(selected)}
