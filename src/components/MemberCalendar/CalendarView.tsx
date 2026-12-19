@@ -51,7 +51,12 @@ import {
   loadHiddenChapters,
   saveHiddenChapters,
 } from "../../lib/member-calendar/filters";
-import type { CalendarEvent, RsvpResponse, RsvpScope } from "../../lib/member-calendar/types";
+import type {
+  CalendarEvent,
+  EventEditScope,
+  RsvpResponse,
+  RsvpScope,
+} from "../../lib/member-calendar/types";
 import { fetchEvent, fetchEventsRange } from "./api";
 import ChapterFilter from "./ChapterFilter";
 import ChapterLegend from "./ChapterLegend";
@@ -114,6 +119,8 @@ const headerSectionClass = ({ name }: { name: string }) => `mc-fc-section mc-fc-
 
 interface Props {
   onAuthError: (error: unknown) => boolean;
+  /** The viewer can edit events (PRD 018, R1). */
+  canEditEvents?: boolean;
   /** Rendered at the right end of the toolbar. Only used if the page header has no user-menu slot. */
   toolbarEnd?: ReactNode;
 }
@@ -143,7 +150,7 @@ function writeEventParam(id: string | null) {
   window.history.replaceState(null, "", url);
 }
 
-export default function CalendarView({ onAuthError, toolbarEnd }: Props) {
+export default function CalendarView({ onAuthError, toolbarEnd, canEditEvents = false }: Props) {
   const calendarRef = useRef<CalendarRef>(null);
   const [hidden, setHidden] = useState<Set<ChapterKey>>(() => loadHiddenChapters());
   // Past events are hidden until the member turns them on.
@@ -589,6 +596,19 @@ export default function CalendarView({ onAuthError, toolbarEnd }: Props) {
     if (scope === "following" && result.applied.length > 1) setReloadKey((k) => k + 1);
   }, []);
 
+  /** An edit was saved (PRD 018, R3.9): replace the event, or reload after a series save. */
+  const handleEdited = useCallback((event: CalendarEvent, scope: EventEditScope) => {
+    setSelected(event);
+    setEvents((list) => list.map((e) => (e.id === event.id ? event : e)));
+    setSearchPool((pool) =>
+      pool ? { ...pool, events: pool.events.map((e) => (e.id === event.id ? event : e)) } : pool,
+    );
+    if (scope === "series") {
+      setSearchPool(null);
+      setReloadKey((k) => k + 1);
+    }
+  }, []);
+
   const eventContent = useCallback((info: EventDisplayInfo) => {
     const source = info.event.extendedProps.source as CalendarEvent | undefined;
     const chapter = getChapter(source?.chapter);
@@ -886,6 +906,8 @@ export default function CalendarView({ onAuthError, toolbarEnd }: Props) {
           onClose={closeDialog}
           onUpdated={handleUpdated}
           onAuthError={onAuthError}
+          canEdit={canEditEvents}
+          onEdited={handleEdited}
           home={home}
           distance={distanceFor(selected)}
         />

@@ -248,3 +248,28 @@ export function diffDraft(event: CalendarEvent, draft: EventDraft): EventChanges
   }
   return changes;
 }
+
+const FIELD_KEYS: Record<keyof EventChanges, (keyof EventDraft)[]> = {
+  title: ["chapter", "interest", "title"],
+  when: ["allDay", "startDate", "startTime", "endDate", "endTime"],
+  location: ["location"],
+  description: ["descriptionHtml"],
+};
+
+/**
+ * After a conflict (R4.4): the fields someone else changed take Google's
+ * values, and the editor's other changes are kept.
+ */
+export function rebaseDraft(
+  draft: EventDraft,
+  current: CalendarEvent,
+  conflicts: (keyof EventChanges)[],
+): EventDraft {
+  const fresh = draftFromEvent(current);
+  const next: EventDraft = { ...draft };
+  for (const field of conflicts) {
+    for (const key of FIELD_KEYS[field])
+      (next as unknown as Record<string, unknown>)[key] = fresh[key];
+  }
+  return next;
+}

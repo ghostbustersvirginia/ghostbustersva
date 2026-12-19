@@ -456,6 +456,32 @@ Earlier runs and throwaway events (no invitations) found:
 - Check in the browser: keyboard only, screen reader labels, narrow screens, and Escape
   with and without changes.
 
+**Done.**
+
+- `EventEditor/`: `useEventDraft`, `EditableHeader`, `EditableWhen`, `EditableLocation`,
+  `DescriptionEditor` (toolbar, inline link field, plain-text paste), `EditActions` with
+  `ScopeChoice`, and `DiscardPrompt`. `event-draft.ts` gains `rebaseDraft` for conflicts.
+- `EventDialog.tsx`: Edit button for editors on site-organized events (`organizedBySite`
+  on `CalendarEvent`); a note on others. RSVP buttons are disabled while editing. Focus
+  goes to the title on entering edit mode and back to Edit after.
+- `GET /api/calendar/event-edit?eventId=&fields=` returns how many occurrences have their
+  own value per field, for the series choice note.
+- `api.ts`: `saveEventEdit`, `fetchSeriesOwnValues`, and `EditConflictApiError` carrying
+  the fields and current event. `CalendarView` replaces the event, or reloads after a
+  series save. `MemberCalendarApp` passes `canEditEvents`.
+- Checked in Chrome against the test calendar (dev server with `GBVA_EVENTS_CALENDAR_ID`
+  pointed at it): edit mode layout, Escape with changes shows the discard prompt
+  (focus on Keep editing), a title save, a series location save with "1 event has its
+  own location", and a conflict (the location is replaced with Google's value and
+  highlighted).
+- Not done in phase 3:
+  - "Save and notify" is hidden until phase 5.
+  - Places autocomplete on the location (R2): left out. The Maps loader doesn't load
+    the Places library, and new keys need Places API (New). Plain text works for every
+    location in use; revisit if editors ask.
+  - A narrow-screen and screen-reader pass still needs a person: the browser window
+    couldn't be resized from automation.
+
 ### Phase 4: Hero image
 
 - `src/components/MemberCalendar/EventEditor/ImageDialog.tsx` and `resize-image.ts`

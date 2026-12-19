@@ -50,6 +50,8 @@ export interface CalendarEvent {
   changedSinceRsvp: boolean;
   rsvpAllowed: boolean;
   rsvpBlockedReason: string | null;
+  /** Organized by the GBVA Events calendar, so the site can edit it (PRD 018, R1.5). */
+  organizedBySite: boolean;
   /** The series' Discord thread, when one exists (PRD 010, R3.4). */
   discordThreadUrl: string | null;
 }

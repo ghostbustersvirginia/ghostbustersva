@@ -24,7 +24,7 @@ import {
   patchEventAttendees,
   type GoogleEvent,
 } from "./google-api";
-import { eventFingerprint, normalizeEmail, statusOf } from "./logic";
+import { eventFingerprint, isOrganizedBy, normalizeEmail, statusOf } from "./logic";
 import { REMOVED } from "./records";
 import { appendEventEdit, saveFingerprint, withSyncLock } from "./store";
 
@@ -58,8 +58,7 @@ export interface EventEditOutcome {
 const is412 = (error: unknown) => error instanceof GoogleApiError && error.status === 412;
 
 function assertEditable(event: GoogleEvent, calendarId: string): void {
-  const organizer = normalizeEmail(event.organizer?.email);
-  if (organizer && organizer !== normalizeEmail(calendarId)) {
+  if (!isOrganizedBy(event, calendarId)) {
     throw new EventNotEditableError(
       "This event was created on someone's personal calendar. Edit it in Google Calendar.",
     );
@@ -109,20 +108,24 @@ async function patchWithRetry(
   }
 }
 
-/** Occurrences in the next year with their own value for a changed field (R4.6). */
+/** The series' occurrences from a month ago to a year ahead (R4.6). */
+function seriesInstances(calendarId: string, masterId: string): Promise<GoogleEvent[]> {
+  const now = Date.now();
+  return listEventInstances(
+    calendarId,
+    masterId,
+    new Date(now - 31 * DAY_MS).toISOString(),
+    new Date(now + SERIES_HORIZON_DAYS * DAY_MS).toISOString(),
+  );
+}
+
+/** Occurrences with their own value for a changed field, which the save replaces. */
 async function overridesReplaced(
   calendarId: string,
   master: GoogleEvent,
   changes: EventChanges,
 ): Promise<number> {
-  const now = Date.now();
-  const instances = await listEventInstances(
-    calendarId,
-    master.id,
-    new Date(now - 31 * DAY_MS).toISOString(),
-    new Date(now + SERIES_HORIZON_DAYS * DAY_MS).toISOString(),
-  );
-  return countOwnValues(master, instances, changes);
+  return countOwnValues(master, await seriesInstances(calendarId, master.id), changes);
 }
 
 /**
@@ -157,6 +160,27 @@ async function restoreResponses(
     }
   }
   return { result: "failed", event: current };
+}
+
+/**
+ * For the series choice (R3.7): how many occurrences have their own value for
+ * each of these fields, which "All events" would replace.
+ */
+export async function seriesOwnValues(
+  eventId: string,
+  fields: ("title" | "location" | "description")[],
+): Promise<Record<string, number>> {
+  const calendarId = memberEnv.calendarId();
+  const selected = await readOrThrow(calendarId, eventId);
+  if (!selected.recurringEventId) return {};
+  const master = await readOrThrow(calendarId, selected.recurringEventId);
+  const instances = await seriesInstances(calendarId, master.id);
+  return Object.fromEntries(
+    fields.map((field) => [
+      field,
+      countOwnValues(master, instances, { [field]: { from: "", to: "" } }),
+    ]),
+  );
 }
 
 export async function applyEventEdit(input: {

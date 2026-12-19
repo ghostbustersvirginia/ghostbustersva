@@ -3,6 +3,10 @@ import type {
   ApiError,
   CalendarBoardResponse,
   CalendarEvent,
+  EventEditConflict,
+  EventEditField,
+  EventEditRequest,
+  EventEditResponse,
   EventsResponse,
   RequestAccessResponse,
   RsvpChoice,
@@ -21,6 +25,13 @@ export class ApiRequestError extends Error {
     message: string,
   ) {
     super(message);
+  }
+}
+
+/** Internal: carries a 409 edit_conflict body out of request(). */
+class ConflictBody extends Error {
+  constructor(public readonly data: EventEditConflict) {
+    super(data.message);
   }
 }
 
@@ -43,6 +54,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     throw new ApiRequestError(0, "network", "You appear to be offline. Check your connection.");
   }
   const data = (await res.json().catch(() => null)) as (T & { ok?: boolean }) | ApiError | null;
+  if (res.status === 409 && (data as EventEditConflict | null)?.error === "edit_conflict") {
+    throw new ConflictBody(data as EventEditConflict);
+  }
   if (!res.ok || !data || (data as ApiError).ok === false) {
     const err = data as ApiError | null;
     const code = err?.error ?? "server_error";
@@ -151,3 +165,43 @@ export const lookupHomeLocation = (query: string) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query }),
   });
+
+/** Someone else changed a field first (PRD 018, R4.4). */
+export class EditConflictApiError extends ApiRequestError {
+  constructor(
+    message: string,
+    public readonly fields: EventEditField[],
+    public readonly event: CalendarEvent,
+  ) {
+    super(409, "edit_conflict", message);
+  }
+}
+
+/** Saves an event edit (PRD 018, R4). The image part comes in phase 4. */
+export async function saveEventEdit(edit: EventEditRequest): Promise<EventEditResponse> {
+  const form = new FormData();
+  form.set("edit", JSON.stringify(edit));
+  try {
+    return await request<EventEditResponse>("/api/calendar/event-edit", {
+      method: "POST",
+      body: form,
+    });
+  } catch (error) {
+    if (error instanceof ConflictBody) {
+      throw new EditConflictApiError(error.data.message, error.data.fields, error.data.event);
+    }
+    throw error;
+  }
+}
+
+/** How many occurrences have their own value per field, for the series choice (R3.7). */
+export async function fetchSeriesOwnValues(
+  eventId: string,
+  fields: EventEditField[],
+): Promise<Record<string, number>> {
+  const params = new URLSearchParams({ eventId, fields: fields.join(",") });
+  const data = await request<{ ok: true; ownValues: Record<string, number> }>(
+    `/api/calendar/event-edit?${params}`,
+  );
+  return data.ownValues;
+}

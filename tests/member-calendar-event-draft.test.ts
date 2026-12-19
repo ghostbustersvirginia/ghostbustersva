@@ -5,6 +5,7 @@ import {
   diffDraft,
   draftFromEvent,
   draftWhen,
+  rebaseDraft,
   validateDraft,
   whenFromEvent,
   whenProblem,
@@ -45,6 +46,7 @@ function calendarEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     changedSinceRsvp: false,
     rsvpAllowed: true,
     rsvpBlockedReason: null,
+    organizedBySite: true,
     discordThreadUrl: null,
     ...overrides,
   };
@@ -178,6 +180,23 @@ describe("drafts", () => {
       validateDraft(general, { ...draftFromEvent(general), title: "NoVA - Picnic" }).title,
     ).toMatch(/chapter name/);
     expect(validateDraft(event, draftFromEvent(event))).toEqual({});
+  });
+});
+
+describe("rebaseDraft (R4.4)", () => {
+  it("takes Google's values for conflicting fields and keeps the editor's other changes", () => {
+    const event = calendarEvent();
+    const draft = { ...draftFromEvent(event), title: "Lunch", location: "Byrd Park" };
+    const current = calendarEvent({ location: "Libby Hill", start: "2027-01-03T19:00:00-05:00" });
+    expect(rebaseDraft(draft, current, ["location"])).toMatchObject({
+      title: "Lunch",
+      location: "Libby Hill",
+      startTime: "18:00",
+    });
+    expect(rebaseDraft(draft, current, ["when"])).toMatchObject({
+      location: "Byrd Park",
+      startTime: "19:00",
+    });
   });
 });
 

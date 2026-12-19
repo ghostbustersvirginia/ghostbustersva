@@ -29,6 +29,10 @@ vi.mock("../src/lib/member-calendar/server/event-edit-service", async (importOri
     await importOriginal<typeof import("../src/lib/member-calendar/server/event-edit-service")>();
   return {
     ...actual,
+    seriesOwnValues: async (eventId: string, fields: string[]) => {
+      state.calls.push({ eventId, fields });
+      return Object.fromEntries(fields.map((f) => [f, 2]));
+    },
     applyEventEdit: async (input: unknown) => {
       state.calls.push(input);
       if (state.error) throw state.error;
@@ -37,7 +41,7 @@ vi.mock("../src/lib/member-calendar/server/event-edit-service", async (importOri
   };
 });
 
-import { POST } from "../src/pages/api/calendar/event-edit";
+import { GET, POST } from "../src/pages/api/calendar/event-edit";
 import {
   EditConflictError,
   EventNotEditableError,
@@ -131,5 +135,23 @@ describe("POST /api/calendar/event-edit", () => {
     const res = await post();
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ message: "Edit it in Google Calendar." });
+  });
+});
+
+describe("GET /api/calendar/event-edit", () => {
+  const get = (query: string) =>
+    GET({
+      request: new Request(`https://ghostbustersva.com/api/calendar/event-edit?${query}`),
+    } as Parameters<typeof GET>[0]) as Promise<Response>;
+
+  it("counts series overrides for the known fields only", async () => {
+    const res = await get("eventId=e1&fields=location,when,attendees");
+    expect(await res.json()).toEqual({ ok: true, ownValues: { location: 2 } });
+    expect(state.calls).toEqual([{ eventId: "e1", fields: ["location"] }]);
+  });
+
+  it("is for editors only", async () => {
+    state.check = { ok: false, response: apiError("forbidden", 403) };
+    expect((await get("eventId=e1&fields=title")).status).toBe(403);
   });
 });

@@ -1,7 +1,9 @@
 /**
  * Save an edit to an event (PRD 018, R4).
+ *  GET  ?eventId=&fields=title,location → occurrences in the series with their
+ *       own value for each field, for the series choice (R3.7)
  *  POST multipart/form-data: `edit` (JSON, EventEditRequest) and, later, an
- *  optional `image` file part (phase 4).
+ *       optional `image` file part (phase 4).
  */
 import type { APIRoute } from "astro";
 import { normalizeForViewer } from "../../../lib/member-calendar/server/events-service";
@@ -12,6 +14,7 @@ import {
 import {
   applyEventEdit,
   EditConflictError,
+  seriesOwnValues,
   EventNotEditableError,
   EventNotFoundError,
 } from "../../../lib/member-calendar/server/event-edit-service";
@@ -34,6 +37,38 @@ export const prerender = false;
 
 /** Under Vercel's 4.5 MB request limit (R4.8). */
 const MAX_BODY_BYTES = 4.5 * 1024 * 1024;
+
+const SERIES_FIELDS = ["title", "location", "description"] as const;
+
+export const GET: APIRoute = async ({ request }) => {
+  let check;
+  try {
+    check = await requireEventEditor(request);
+  } catch (error) {
+    return serverError("event editor check", error);
+  }
+  if (!check.ok) return check.response;
+  const url = new URL(request.url);
+  const eventId = url.searchParams.get("eventId") ?? "";
+  const fields = (url.searchParams.get("fields") ?? "")
+    .split(",")
+    .filter((f): f is (typeof SERIES_FIELDS)[number] =>
+      (SERIES_FIELDS as readonly string[]).includes(f),
+    );
+  if (!eventId) return withCookie(apiError("invalid_request", 400), check.setCookie);
+  try {
+    const ownValues = await seriesOwnValues(eventId, fields);
+    return withCookie(json({ ok: true, ownValues }), check.setCookie);
+  } catch (error) {
+    if (error instanceof EventNotFoundError) {
+      return withCookie(
+        apiError("not_found", 404, "This event no longer exists."),
+        check.setCookie,
+      );
+    }
+    return withCookie(serverError("series own values", error), check.setCookie);
+  }
+};
 
 const CONFLICT_MESSAGE =
   "Someone else changed this event while you were editing. Your other changes are kept; check the highlighted fields and save again.";

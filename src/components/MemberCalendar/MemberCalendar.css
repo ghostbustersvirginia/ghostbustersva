@@ -1290,6 +1290,217 @@
   font-size: var(--text-sm);
 }
 
+/* --- Edit mode (PRD 018, R3) ------------------------------------------- */
+
+.mc-dialog__edit {
+  flex-shrink: 0;
+}
+
+.mc-dialog__header--editing {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+/* Cancel, Save and close on the first row; chapter, Interest and the title
+   below at full width, so the title has room on narrow screens too. */
+.mc-edit-header {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.mc-edit-header__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.mc-edit-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+
+.mc-edit-input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.mc-edit-input:focus-visible,
+.mc-edit-description__area:focus-visible,
+.mc-edit-tool:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.mc-edit-input[aria-invalid="true"] {
+  border-color: #b3261e;
+}
+
+.mc-edit-select {
+  width: auto;
+}
+
+/* The title input sits where the heading was, in its type style. */
+.mc-edit-title {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-normal);
+  color: var(--color-heading-section);
+}
+
+.mc-edit-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.mc-edit-label {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.mc-edit-hint {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.mc-edit-problem {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+  color: #b3261e;
+}
+
+.mc-edit-when {
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.mc-edit-when__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+.mc-edit-when__row .mc-edit-input {
+  width: auto;
+}
+
+.mc-edit-field {
+  margin: var(--space-md) 0;
+}
+
+.mc-edit-description {
+  margin: var(--space-md) 0;
+}
+
+.mc-edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.mc-edit-tool {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.mc-edit-tool:hover {
+  background: var(--color-surface-alt);
+}
+
+.mc-edit-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: 0.25rem;
+}
+
+.mc-edit-link .mc-edit-input {
+  flex: 1 1 14rem;
+  width: auto;
+}
+
+.mc-edit-description__area {
+  margin: 0;
+  min-height: 6rem;
+  border: 1px solid var(--color-border);
+  cursor: text;
+}
+
+.mc-edit-description__area:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+}
+
+/* Fields another editor changed first (R4.4). */
+.is-conflict,
+.mc-edit-description.is-conflict .mc-edit-description__area {
+  border-color: var(--color-gb-caution);
+  box-shadow: 0 0 0 2px var(--color-gb-caution);
+}
+
+.mc-edit-when.is-conflict {
+  padding: var(--space-xs);
+  border-radius: var(--radius-md);
+}
+
+.mc-edit-prompt {
+  margin: var(--space-md) 0 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-gb-caution);
+  border-radius: var(--radius-md);
+  background: #fff8db;
+}
+
+.mc-edit-prompt__text {
+  margin: 0 0 var(--space-sm);
+  font-weight: var(--weight-bold);
+}
+
+.mc-edit-prompt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+/* RSVP and "Who's going" stay visible but inactive while editing (R3.4). */
+.mc-dialog.is-editing .mc-rsvp,
+.mc-dialog.is-editing .mc-attendees {
+  opacity: 0.55;
+}
+
 @media (max-width: 768px) {
   .mc-panel,
   .mc-dialog__body {

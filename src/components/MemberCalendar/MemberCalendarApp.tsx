@@ -185,6 +185,7 @@ export default function MemberCalendarApp() {
       {userMenuSlot && createPortal(userMenu, userMenuSlot)}
       <CalendarView
         onAuthError={handleAuthError}
+        canEditEvents={session.user.canEditEvents}
         toolbarEnd={userMenuSlot ? undefined : userMenu}
       />
     </div>

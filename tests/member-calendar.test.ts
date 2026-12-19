@@ -83,6 +83,7 @@ function cEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     changedSinceRsvp: false,
     rsvpAllowed: true,
     rsvpBlockedReason: null,
+    organizedBySite: true,
     discordThreadUrl: null,
     ...overrides,
   };
