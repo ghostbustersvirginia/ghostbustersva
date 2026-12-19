@@ -275,6 +275,8 @@ Preview unless noted otherwise. Redeploy after saving.
 | `GBVA_EVENTS_CALENDAR_ID`                | Step 6 calendar ID                                       | yes     |
 | `GBVA_MEMBERS_GROUP`                     | `all-members@ghostbustersva.com`                         | no      |
 | `GBVA_ORGANIZERS_GROUP`                  | `officers@ghostbustersva.com`                            | no      |
+| `GBVA_EVENT_EDITORS_GROUP`               | Optional; who can edit events (default: organizers)      | no      |
+| `EVENT_IMAGES_FOLDER_ID`                 | The event image folder's ID (PRD 018)                    | no      |
 | `GOOGLE_ACCESS_MODE`                     | `delegated` (needed for RSVPs; `direct` is read-only)    | no      |
 | `GOOGLE_DELEGATED_USER`                  | `calendar-automation@ghostbustersva.com`                 | no      |
 | `GCP_PROJECT_NUMBER`                     | Step 1 project number                                    | no      |

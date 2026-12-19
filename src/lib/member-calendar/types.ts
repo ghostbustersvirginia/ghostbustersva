@@ -80,7 +80,13 @@ export type SessionState =
     }
   | {
       state: "member";
-      user: { email: string; name: string; isOrganizer: boolean };
+      user: {
+        email: string;
+        name: string;
+        isOrganizer: boolean;
+        /** In the event editors group: the dialog shows Edit (PRD 018, R1). */
+        canEditEvents: boolean;
+      };
       clientId: string | null;
       discord: DiscordLinkState;
       /** Officers only: whether "Update Discord Calendar" is available (PRD 016, R4.1). */

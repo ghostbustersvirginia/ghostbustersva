@@ -34,7 +34,11 @@ const membership = vi.hoisted(() => ({ isMember: false }));
 vi.mock("../src/lib/member-calendar/server/http", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   isAllowedOrigin: () => true,
-  checkMembership: async () => ({ isMember: membership.isMember, isOrganizer: false }),
+  checkMembership: async () => ({
+    isMember: membership.isMember,
+    isOrganizer: false,
+    canEditEvents: false,
+  }),
 }));
 vi.mock("../src/lib/rate-limit", () => ({
   checkRateLimit: async () => ({ limited: false }),
@@ -135,7 +139,7 @@ describe("applicant cookie (PRD 013, R2)", () => {
 
   it("can't be swapped with a member session cookie", () => {
     const session = encodeSession(
-      newSession({ email: "new@gmail.com", name: "New", isOrganizer: false }),
+      newSession({ email: "new@gmail.com", name: "New", isOrganizer: false, canEditEvents: false }),
       SECRET,
     );
     expect(decodeApplicant(session, SECRET)).toBeNull();

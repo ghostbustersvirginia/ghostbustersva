@@ -371,6 +371,21 @@ Earlier runs and throwaway events (no invitations) found:
 - Tests: cookie round trip, legacy cookie forces re-check, default group, live check
   refusal (`tests/member-calendar-auth.test.ts`).
 
+**Done.**
+
+- `checkMembership` returns `canEditEvents`. With the default group it reuses the officer
+  lookup; a failed editors lookup counts as "not an editor" and doesn't block sign-in.
+- The cookie stores it as `d`. A cookie without `d` decodes with `checkedAt: 0`, so the
+  next request re-checks the groups.
+- `requireEventEditor` checks the group live. A failed lookup throws, so the save route
+  answers 502 rather than trusting the cookie. When the live answer differs from the
+  cookie, the cookie is updated (a removed editor also gets 403).
+- `memberEnv.groupAddresses()` includes the editors group, so it's never shown as a guest.
+- `astro.config.mjs` declares `GBVA_EVENT_EDITORS_GROUP` and `EVENT_IMAGES_FOLDER_ID`;
+  `.env.example` and `docs/GOOGLE_CALENDAR_SETUP.md` list them.
+- Tests: `tests/member-calendar-editors.test.ts`, and the cookie tests in
+  `tests/member-calendar.test.ts`.
+
 ### Phase 2: Save endpoint (no image, no notify)
 
 - `src/lib/member-calendar/event-draft.ts` (browser-safe): `EventDraft` type,

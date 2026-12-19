@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CHAPTERS,
@@ -349,9 +350,14 @@ describe("session cookie", () => {
   const secret = "s3cret";
 
   it("round-trips and rejects tampering or expiry", () => {
-    const session = newSession({ email: "a@b.com", name: "A B", isOrganizer: true }, 1000);
+    const session = newSession(
+      { email: "a@b.com", name: "A B", isOrganizer: true, canEditEvents: true },
+      1000,
+    );
     const encoded = encodeSession(session, secret);
     expect(decodeSession(encoded, secret, 2000)).toEqual(session);
+    const notEditor = { ...session, canEditEvents: false };
+    expect(decodeSession(encodeSession(notEditor, secret), secret, 2000)).toEqual(notEditor);
     expect(decodeSession(encoded, "other", 2000)).toBeNull();
     expect(decodeSession(`${encoded.slice(0, -2)}xx`, secret, 2000)).toBeNull();
     expect(decodeSession(encoded, secret, session.expiresAt + 1)).toBeNull();
@@ -359,9 +365,24 @@ describe("session cookie", () => {
   });
 
   it("asks for a membership re-check after the TTL", () => {
-    const session = newSession({ email: "a@b.com", name: "", isOrganizer: false }, 0);
+    const session = newSession(
+      { email: "a@b.com", name: "", isOrganizer: false, canEditEvents: false },
+      0,
+    );
     expect(needsMembershipRecheck(session, 720, 719 * 60_000)).toBe(false);
     expect(needsMembershipRecheck(session, 720, 721 * 60_000)).toBe(true);
+  });
+
+  it("treats a cookie from before PRD 018 (no editor flag) as due for a re-check", () => {
+    const NOW = Date.UTC(2026, 11, 19);
+    const payload = Buffer.from(
+      JSON.stringify({ e: "a@b.com", n: "A", o: 1, c: NOW - 60_000, x: NOW + 86_400_000 }),
+    ).toString("base64url");
+    const signature = createHmac("sha256", secret).update(payload).digest("base64url");
+    const legacy = decodeSession(`${payload}.${signature}`, secret, NOW);
+    expect(legacy).toMatchObject({ isOrganizer: true, canEditEvents: false, checkedAt: 0 });
+    // Checked a minute ago, but without the flag it counts as never checked.
+    expect(needsMembershipRecheck(legacy!, 720, NOW)).toBe(true);
   });
 });
 

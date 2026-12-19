@@ -13,6 +13,8 @@ export interface MemberSession {
   email: string;
   name: string;
   isOrganizer: boolean;
+  /** In the event editors group (PRD 018, R1.2). */
+  canEditEvents: boolean;
   /** ms epoch of the last group-membership check. */
   checkedAt: number;
   /** ms epoch when the session expires. */
@@ -33,6 +35,7 @@ export function encodeSession(session: MemberSession, secret: string): string {
       e: session.email,
       n: session.name,
       o: session.isOrganizer ? 1 : 0,
+      d: session.canEditEvents ? 1 : 0,
       c: session.checkedAt,
       x: session.expiresAt,
     }),
@@ -58,6 +61,7 @@ export function decodeSession(
       e?: unknown;
       n?: unknown;
       o?: unknown;
+      d?: unknown;
       c?: unknown;
       x?: unknown;
     };
@@ -69,7 +73,10 @@ export function decodeSession(
       email: data.e,
       name: typeof data.n === "string" ? data.n : "",
       isOrganizer: data.o === 1,
-      checkedAt: data.c,
+      canEditEvents: data.d === 1,
+      // A cookie from before PRD 018 has no `d`. Treat it as never checked, so
+      // the next request re-checks the groups and editors get their flag (R1.3).
+      checkedAt: data.d === undefined ? 0 : data.c,
       expiresAt: data.x,
     };
   } catch {
@@ -78,7 +85,7 @@ export function decodeSession(
 }
 
 export function newSession(
-  input: Pick<MemberSession, "email" | "name" | "isOrganizer">,
+  input: Pick<MemberSession, "email" | "name" | "isOrganizer" | "canEditEvents">,
   now = Date.now(),
 ): MemberSession {
   return { ...input, checkedAt: now, expiresAt: now + SESSION_MAX_AGE_SECONDS * 1000 };
