@@ -3,8 +3,9 @@
 #
 # `vercel env pull .env.local` would replace the whole file, so this pulls into
 # a temporary file and copies only the token line. It writes the line to
-# .env.local always, and to .env when .env already has one: the dev server
-# reads both, and a stale token in .env would otherwise win.
+# .env.local always, and to every other env file that already has one (.env,
+# .env.development.local, ...): the dev server reads them all, and a stale
+# token in any of them can win.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -30,4 +31,7 @@ replace_token() {
 
 [ -f .env.local ] || : > .env.local
 replace_token .env.local
-if [ -f .env ] && grep -q '^VERCEL_OIDC_TOKEN=' .env; then replace_token .env; fi
+for file in .env .env.*; do
+  case $file in .env.local | .env.example | "$pulled"*) continue ;; esac
+  if [ -f "$file" ] && grep -q '^VERCEL_OIDC_TOKEN=' "$file"; then replace_token "$file"; fi
+done

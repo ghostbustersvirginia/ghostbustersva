@@ -10,7 +10,7 @@
  */
 
 /**
- * Refreshes only the token line, in .env.local and in .env when it has one, so
+ * Refreshes only the token line, in .env.local and any other env file that has one, so
  * local-only settings survive (`vercel env pull .env.local` would replace the
  * whole file). See scripts/refresh-oidc-token.sh.
  */
