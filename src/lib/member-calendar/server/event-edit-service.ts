@@ -9,8 +9,10 @@
  * A new image is uploaded to Drive and shared by link before the lock, so the
  * lock isn't held during the upload, and trashed if the save then fails (R4.8).
  */
+import { waitUntil } from "@vercel/functions";
 import { sendPersonalEmails } from "../../email";
 import type { EventChanges, EventEditField, EventEditRequest, NotifyResult } from "../types";
+import { calendarBoardEnabled, refreshCalendarBoard } from "./discord-calendar-board";
 import { memberEnv } from "./env";
 import { notifyEmail, notifyRecipients } from "./event-edit-notify";
 import {
@@ -282,7 +284,22 @@ export async function applyEventEdit(input: {
     throw error;
   }
   if (request.notify) outcome.notified = await notifyGoing(calendarId, request, outcome.event);
+  scheduleBoardRefresh(request.changes);
   return outcome;
+}
+
+/**
+ * R7.2: the #events-calendar lists show each event's title, date and time, so
+ * they're refreshed after a save that changes one, once the response is sent.
+ * Best effort: a failure is logged, and the daily cron catches up.
+ */
+function scheduleBoardRefresh(changes: EventChanges): void {
+  if (!(changes.title || changes.when) || !calendarBoardEnabled()) return;
+  waitUntil(
+    refreshCalendarBoard().catch((error: unknown) => {
+      console.error("[member-calendar] calendar board refresh after an edit failed:", error);
+    }),
+  );
 }
 
 /**

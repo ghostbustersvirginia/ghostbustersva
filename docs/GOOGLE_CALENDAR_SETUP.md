@@ -132,16 +132,22 @@ real RSVPs can't be saved without it.
 ### Part B: domain-wide delegation for the calendar (required for RSVPs)
 
 Domain-wide delegation lets the service account act as **any user** in the domain, but
-only within the granted scope. Grant only the calendar scope. The server uses it only to
-act as `calendar-automation@` for Calendar calls; group checks keep using Part A.
+only within the granted scopes. The server uses it only to act as `calendar-automation@`;
+group checks keep using Part A.
 
 - [ ] Admin console → Security → Access and data control → API controls → **Manage
-      Domain Wide Delegation** → **Add new**:
+      Domain Wide Delegation** → **Add new** (or edit the existing entry):
   - Client ID: the service account **Unique ID** (step 4)
-  - Scope:
+  - Scopes, comma-separated in the console:
     ```
     https://www.googleapis.com/auth/calendar.events
+    https://www.googleapis.com/auth/spreadsheets
+    https://www.googleapis.com/auth/drive.file
     ```
+  - `calendar.events` is for RSVPs and editing events. `spreadsheets` is for access
+    requests (PRD 013, see `docs/MEMBERSHIP_REQUESTS_SETUP.md`). `drive.file` is for
+    uploading event images (PRD 018, step 12); it only reaches files
+    `calendar-automation@` creates.
 - [ ] Confirm `calendar-automation@` can **make changes to events** on GBVA Events. As
       the calendar's owner, it can.
 - [ ] Let the service account sign on its own behalf. Keyless delegation signs its
@@ -327,6 +333,31 @@ These checks prove the setup works before any site code exists.
       `GET https://cloudidentity.googleapis.com/v1/groups:lookup?groupKey.id=all-members@ghostbustersva.com`.
       It should return `groups/<id>`.
 - [x] Remove any temporary Token Creator grant you gave yourself.
+
+## 12. Editing events from the member calendar (PRD 018)
+
+Editors change an event's title, chapter, date and time, location, description and image
+from the event dialog. Saves go to Google as `calendar-automation@`, so they need Part B.
+
+- [ ] **Who can edit:** members of `GBVA_EVENT_EDITORS_GROUP`, checked live on every
+      save. Leave it unset to use `GBVA_ORGANIZERS_GROUP` (officers). A different group
+      must also be readable by the service account (step 7).
+- [ ] **Delegation:** `drive.file` is in the Part B scope list.
+- [ ] **Image folder:** the shared Drive folder event images already live in (the one the
+      service account reads, PRD 009).
+  - Give `calendar-automation@` **Contributor** on the shared drive (or **Editor** on a
+    folder in My Drive). Contributors can add and trash files, which is all the site
+    does; it never deletes them.
+  - The shared drive must allow sharing files with people outside the organization.
+    Each uploaded image is shared "anyone with the link" (not searchable), so guests
+    with personal Google accounts can open it from their calendar. The folder and its
+    other files stay private.
+  - Set `EVENT_IMAGES_FOLDER_ID` to the folder's ID (the last part of its Drive URL).
+    Without it, image editing is hidden and the other fields still work.
+- [ ] **Email:** "Save and notify" sends through Resend (`RESEND_API_KEY`,
+      `CONTACT_FROM_EMAIL`), with replies going to `OFFICERS_EMAIL`.
+- [ ] **Test first:** `npm run probe:event-edit` checks all of this against a test
+      calendar (`docs/EVENT_EDIT_TESTING.md`).
 
 ---
 

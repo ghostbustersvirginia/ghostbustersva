@@ -1,6 +1,6 @@
 # PRD 018: Edit Events on the Member Calendar
 
-**Status:** in progress (phase 1)
+**Status:** in-progress (code complete; a hands-on pass is open, see Phase 6)
 **Author:** Jonathan Cook
 **Date:** 2026-12-18
 
@@ -555,6 +555,23 @@ Earlier runs and throwaway events (no invitations) found:
   for officers.
 - Tick the acceptance criteria and set Status to implemented.
 
+**Done.**
+
+- The save service refreshes `#events-calendar` after a save that changes the title, date
+  or time, after the response (`waitUntil`) and only when the board is set up. A failure
+  is logged; the daily cron catches up.
+- `docs/GOOGLE_CALENDAR_SETUP.md`: Part B lists all three delegated scopes, and step 12
+  covers editors, the image folder and its sharing setting, email, and the probe.
+- `README.md`: "Editing Member Calendar Events (Officers)".
+- Acceptance criteria: ticked where tests, the probe or the browser checks cover them.
+  Still open, for a person to check on the test calendar:
+  - saving the chapter, Interest flag, date and time, and description from the dialog
+    (covered by tests and the probe, not yet clicked through);
+  - the Discord thread notice after a save (the webhook sync is unchanged, but the test
+    calendar isn't connected to Discord);
+  - a new image in the list view and hover card (the dialog was checked);
+  - keyboard-only use and screen reader labels.
+
 ## Risks
 
 | Risk                                                                                | Mitigation                                                                                                                  |
@@ -591,25 +608,27 @@ Earlier runs and throwaway events (no invitations) found:
 
 ## Acceptance Criteria
 
-- [ ] A member of the editors group sees Edit on GBVA Events events. Other members don't,
+- [x] A member of the editors group sees Edit on GBVA Events events. Other members don't,
       and the endpoint refuses them (403) even if they call it directly.
 - [ ] Changing the title, chapter, Interest flag, date and time, location and description
       saves to Google, and the dialog and calendar show the new values without a reload.
-- [ ] After moving an event's time, everyone's Yes, Maybe and No are unchanged.
+- [x] After moving an event's time, everyone's Yes, Maybe and No are unchanged.
 - [ ] Save sends no email to anyone. The Discord thread gets its usual change notice.
-- [ ] "Save and notify" emails each Yes and Maybe person once, and no group address, No or
+- [x] "Save and notify" emails each Yes and Maybe person once, and no group address, No or
       unanswered guest.
 - [ ] Adding, replacing and removing an image works. Other attachments stay. The new image
       shows in the list, dialog and hover card.
-- [ ] A series save changes the title for every occurrence, after warning about any that
+- [x] A series save changes the title for every occurrence, after warning about any that
       had their own. A date or time change offers
       only "This event".
-- [ ] If another editor changes the same field first, the save is refused with a clear
+- [x] If another editor changes the same field first, the save is refused with a clear
       message. An RSVP arriving meanwhile doesn't block the save.
-- [ ] Cancel, Escape and backdrop click ask before discarding changes, and only then.
+- [x] Cancel, Escape and backdrop click ask before discarding changes, and only then.
 - [ ] Edit mode works by keyboard alone, and every control has a label.
-- [ ] Each save adds an audit entry with editor, event and field names.
-- [ ] The privacy policy describes update emails.
+- [x] Each save adds an audit entry with editor, event and field names.
+- [x] The privacy policy describes update emails.
+
+Open items from the phase 6 wrap-up are listed under Phase 6.
 
 ## Notes
 

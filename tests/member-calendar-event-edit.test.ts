@@ -36,6 +36,24 @@ vi.mock("../src/lib/member-calendar/server/env", () => ({
   },
 }));
 
+const board = vi.hoisted(() => ({
+  enabled: true,
+  refreshes: 0,
+  fail: false,
+  waited: [] as Promise<unknown>[],
+}));
+vi.mock("@vercel/functions", () => ({
+  waitUntil: (promise: Promise<unknown>) => board.waited.push(promise),
+}));
+vi.mock("../src/lib/member-calendar/server/discord-calendar-board", () => ({
+  calendarBoardEnabled: () => board.enabled,
+  refreshCalendarBoard: async () => {
+    board.refreshes++;
+    if (board.fail) throw new Error("discord down");
+    return { created: 0, edited: 3, unchanged: 0, events: 5 };
+  },
+}));
+
 const mail = vi.hoisted(() => ({
   sent: [] as { to: string; replyTo: string; subject: string; html: string }[],
   fail: 0,
@@ -181,6 +199,10 @@ beforeEach(() => {
   google.trashed.length = 0;
   google.failShare = false;
   mail.sent.length = 0;
+  board.enabled = true;
+  board.refreshes = 0;
+  board.fail = false;
+  board.waited.length = 0;
   mail.fail = 0;
   mail.throws = false;
   store.fingerprints.length = 0;
@@ -474,5 +496,39 @@ describe("applyEventEdit with notify (R6)", () => {
     const outcome = await notifyEdit();
     expect(google.patches).toHaveLength(1);
     expect(outcome.notified).toEqual({ sent: 0, failed: 0, error: true });
+  });
+});
+
+describe("refreshing #events-calendar after a save (R7.2)", () => {
+  it("refreshes after the response when the title or time changed", async () => {
+    seed();
+    await edit({ changes: { title: { from: "RVA - Picnic", to: "RVA - Cookout" } } });
+    await Promise.all(board.waited);
+    expect(board.refreshes).toBe(1);
+  });
+
+  it("doesn't refresh for a location, description or image change", async () => {
+    seed();
+    await edit({ changes: { location: { from: "Maymont", to: "Byrd Park" } } });
+    expect(board.waited).toEqual([]);
+  });
+
+  it("doesn't refresh when the board isn't set up", async () => {
+    seed();
+    board.enabled = false;
+    await edit({ changes: { when: MOVE } });
+    expect(board.waited).toEqual([]);
+  });
+
+  it("logs a failed refresh without failing the save", async () => {
+    seed();
+    board.fail = true;
+    const outcome = await edit({ changes: { when: MOVE } });
+    await Promise.all(board.waited);
+    expect(outcome.event.id).toBe("e1");
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("calendar board refresh"),
+      expect.any(Error),
+    );
   });
 });
