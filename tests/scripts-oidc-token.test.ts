@@ -46,7 +46,7 @@ describe("oidcTokenProblem", () => {
   it("explains a missing token", () => {
     vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "");
-    expect(oidcTokenProblem(15, NOW)).toMatch(/isn't set.*vercel env pull/s);
+    expect(oidcTokenProblem(15, NOW)).toMatch(/isn't set.*npm run oidc:refresh/s);
   });
 
   it("says how long ago the token expired", () => {
@@ -65,9 +65,9 @@ describe("oidcTokenProblem", () => {
     expect(oidcTokenProblem(30, NOW)).toMatch(/expires in 10 minutes/);
   });
 
-  it("names the refresh command that keeps .env.local", () => {
+  it("names the refresh command", () => {
     vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_KEY", "");
     vi.stubEnv("VERCEL_OIDC_TOKEN", "garbage");
-    expect(oidcTokenProblem(15, NOW)).toContain("vercel env pull .vercel/.env.oidc");
+    expect(oidcTokenProblem(15, NOW)).toContain("npm run oidc:refresh");
   });
 });

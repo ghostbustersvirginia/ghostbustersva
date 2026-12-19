@@ -10,14 +10,11 @@
  */
 
 /**
- * Refreshes only the token line, so local-only settings in .env.local survive
- * (`vercel env pull .env.local` would replace the whole file).
+ * Refreshes only the token line, in .env.local and in .env when it has one, so
+ * local-only settings survive (`vercel env pull .env.local` would replace the
+ * whole file). See scripts/refresh-oidc-token.sh.
  */
-export const REFRESH_COMMAND =
-  "vercel env pull .vercel/.env.oidc --yes && sed -i '' '/^VERCEL_OIDC_TOKEN=/d' .env.local && " +
-  // Without a final newline, the token would be glued onto the last setting.
-  `{ [ -z "$(tail -c1 .env.local)" ] || echo >> .env.local; } && ` +
-  "grep '^VERCEL_OIDC_TOKEN=' .vercel/.env.oidc >> .env.local && rm .vercel/.env.oidc";
+export const REFRESH_COMMAND = "npm run oidc:refresh";
 
 /** Seconds since the epoch when the token expires, or null if it can't be read. */
 export function tokenExpiry(token: string): number | null {
@@ -42,7 +39,7 @@ export function oidcTokenProblem(minMinutes = 15, nowMs = Date.now()): string | 
   if (process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.trim()) return null;
 
   const token = process.env.VERCEL_OIDC_TOKEN?.trim().replace(/^"|"$/g, "");
-  const fix = `Refresh it (keeps the rest of .env.local):\n\n  ${REFRESH_COMMAND}\n`;
+  const fix = `Refresh it (keeps your other settings):\n\n  ${REFRESH_COMMAND}\n`;
   if (!token) return `VERCEL_OIDC_TOKEN isn't set in .env.local. ${fix}`;
 
   const exp = tokenExpiry(token);

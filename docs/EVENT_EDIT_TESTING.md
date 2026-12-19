@@ -74,11 +74,12 @@ EVENT_IMAGES_FOLDER_ID=<the image folder ID>
 `.env.local` also needs the site's usual Google settings, including
 `GOOGLE_ACCESS_MODE=delegated`. If it uses Vercel OIDC rather than a key, the token lasts
 about 12 hours, and the probe stops if it has less than 30 minutes left. Refresh it with
-this, which replaces only the `VERCEL_OIDC_TOKEN` line. (`vercel env pull .env.local`
-would replace the whole file, including the settings above.)
+this, which replaces only the `VERCEL_OIDC_TOKEN` line in `.env.local`, and in `.env`
+when that has one too (the dev server reads both, so a stale copy there would win).
+`vercel env pull .env.local` would replace the whole file, including the settings above.
 
 ```bash
-vercel env pull .vercel/.env.oidc --yes && sed -i '' '/^VERCEL_OIDC_TOKEN=/d' .env.local && { [ -z "$(tail -c1 .env.local)" ] || echo >> .env.local; } && grep '^VERCEL_OIDC_TOKEN=' .vercel/.env.oidc >> .env.local && rm .vercel/.env.oidc
+npm run oidc:refresh
 ```
 
 Then run:
