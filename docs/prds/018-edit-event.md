@@ -176,6 +176,13 @@ optional `image` file part.
      `calendar-automation@`, with the `drive.file` scope. The name is
      `YYYY-MM-DD <title>.jpg`. The folder is the one the service account already reads, so
      the image proxy needs no change.
+   - It makes the upload viewable by anyone with the link (`type: anyone`, `reader`,
+     not discoverable). Guests sign in with personal accounts that the folder isn't
+     shared with, and attaching a file to an event doesn't share it, so without this
+     they see the attachment in Google Calendar but can't open it (phase 0, check 9b).
+     Only images the site uploads are shared; the folder and other files stay private.
+     If sharing fails, the save still goes ahead and the result says guests can't open
+     the image in Google.
    - The new image becomes the first attachment. Other attachments (PDFs, flyers) are
      kept in order. The previous hero is removed from the event; its Drive file is left
      alone.
@@ -264,7 +271,9 @@ Documented in `docs/GOOGLE_CALENDAR_SETUP.md`.
 2. **Delegation:** add `https://www.googleapis.com/auth/drive.file` to the domain-wide
    delegation client in the Admin console, next to the calendar, groups and sheets scopes.
 3. **Folder access:** `calendar-automation@` gets Contributor (shared drive) or Editor
-   access to the image folder. The service account keeps its Viewer access.
+   access to the image folder. The service account keeps its Viewer access. The shared
+   drive must allow sharing files with people outside the organization, for link
+   sharing (R4.8); the GBVA drive does today.
 4. **Calendar access:** `calendar-automation@` already has "Make changes to events" on GBVA
    Events, because RSVPs need it. Nothing changes.
 
@@ -314,14 +323,15 @@ Each phase is one PR (or one commit on this branch), with `npm run check` passin
 
 First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the next run.
 
-| Check | Question                                                        | Result                                                                                                                                      |
-| ----- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Does every guest keep their response after a time change?       | ✖ No. Every response went to `needsAction`, both Google-made and API-made. `sequence` went from 0 to 1.                                     |
-| 1x    | Which edits clear responses? (throwaway events, no invitations) | Moving the time, even an hour on the same day, clears them. A location change doesn't.                                                      |
-| 1y    | Can one `PATCH` avoid it?                                       | ✖ No. Sending `attendees` with their responses, or the old `sequence`, in the same `PATCH` still clears them.                               |
-| 1z    | Does a second `PATCH` with the old responses bring them back?   | ✔ Yes, for API-made responses (Maybe and Yes). The probe's check 1b tests a Google-made Yes.                                                |
-| 6     | Can `calendar-automation@` upload into the image folder?        | ✔ Yes.                                                                                                                                      |
-| 13    | Can `calendar-automation@` delete the files it uploaded?        | ✖ No: the folder is in a shared drive, where it's a Contributor (`canDelete: false`, 404). Trashing works, so the site and the probe trash. |
+| Check | Question                                                        | Result                                                                                                                                                   |
+| ----- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Does every guest keep their response after a time change?       | ✖ No. Every response went to `needsAction`, both Google-made and API-made. `sequence` went from 0 to 1.                                                  |
+| 1x    | Which edits clear responses? (throwaway events, no invitations) | Moving the time, even an hour on the same day, clears them. A location change doesn't.                                                                   |
+| 1y    | Can one `PATCH` avoid it?                                       | ✖ No. Sending `attendees` with their responses, or the old `sequence`, in the same `PATCH` still clears them.                                            |
+| 1z    | Does a second `PATCH` with the old responses bring them back?   | ✔ Yes, for API-made responses (Maybe and Yes). The probe's check 1b tests a Google-made Yes.                                                             |
+| 6     | Can `calendar-automation@` upload into the image folder?        | ✔ Yes.                                                                                                                                                   |
+| 9b    | Can guests open the attachments in Google Calendar?             | ✖ No. Uploads are shared only through the folder, which guests aren't in. Link sharing works (tested on the trashed upload), so the site adds it (R4.8). |
+| 13    | Can `calendar-automation@` delete the files it uploaded?        | ✖ No: the folder is in a shared drive, where it's a Contributor (`canDelete: false`, 404). Trashing works, so the site and the probe trash.              |
 
 ### Phase 1: Editor permission
 
@@ -385,9 +395,11 @@ First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the n
   (canvas `createImageBitmap` → JPEG at most 2400 px and 4 MB).
 - `google-auth.ts`: `SCOPES.driveFile`, delegated like calendar and sheets.
 - `google-api.ts`: `uploadDriveFile(folderId, name, mimeType, bytes)` (multipart upload,
-  `supportsAllDrives`) and `deleteDriveFile(fileId)`.
-- The service uploads, patches the attachments, and deletes the upload on failure.
-- Tests: magic-byte check, attachment merge order, delete on failed patch.
+  `supportsAllDrives`), `shareDriveFileWithLink(fileId)` and `trashDriveFile(fileId)`.
+- The service uploads, shares with link, patches the attachments, and trashes the upload
+  on failure.
+- Tests: magic-byte check, attachment merge order, sharing failure reported but not
+  fatal, trash on failed patch.
 
 ### Phase 5: Save and notify
 
@@ -416,6 +428,7 @@ First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the n
 | Google resets responses when the time moves                                         | Confirmed in phase 0. A second silent save restores them, inside the sync lock (R5.2, R5.3). Ship only if check 1b passes.  |
 | The restore fails after the time moved                                              | Retries on 412; otherwise the save says so and logs the event ID (R5.2).                                                    |
 | A guest answers between the move and the restore                                    | Only `needsAction` guests are restored, and `If-Match` guards the gap (R5.2).                                               |
+| Link-shared images can be opened by anyone who has the link                         | Only cover images the site uploads, never the folder; not discoverable in search (D13).                                     |
 | `document.execCommand` (bold, italic, lists) is deprecated                          | It still works in every current browser; output is re-sanitized on save. Swap for a tiny editor library later if it breaks. |
 | Rich text round trip drops formatting organizers added in Google (headings, colors) | Sanitized on save to the display allowlist; the editor warns before the first save that drops something (R2).               |
 | A series save doesn't reach occurrences with their own value                        | Result reports how many kept their own values (R4.6).                                                                       |
@@ -439,6 +452,7 @@ First runs, 2026-12-19, on "GBVA Events (test)". The full table comes from the n
 | D10 | Banner         | "Changed since you RSVP'd" stays for other members, but not for the editor's own edit.                                                        |
 | D11 | Audit          | A capped Redis list of who changed which fields, without values.                                                                              |
 | D12 | Time moves     | Google clears responses when the time moves. The site puts them back with a second silent save, rather than asking everyone to RSVP again.    |
+| D13 | Image sharing  | Each uploaded hero is viewable by anyone with the link, so guests with personal accounts can open it in Google Calendar.                      |
 
 ## Acceptance Criteria
 

@@ -254,6 +254,22 @@ async function uploadDriveFile(name: string, mimeType: string, bytes: Buffer) {
 }
 
 /**
+ * Guests sign in with personal accounts outside the folder's sharing, so the
+ * site makes each uploaded hero viewable by anyone with the link (PRD 018,
+ * R4.8). Not discoverable in search; the folder itself stays private.
+ */
+async function shareWithLink(fileId: string): Promise<Raw> {
+  return rawFetch(
+    `${DRIVE_API}/${encodeURIComponent(fileId)}/permissions?supportsAllDrives=true`,
+    SCOPES.driveFile,
+    {
+      method: "POST",
+      body: JSON.stringify({ type: "anyone", role: "reader", allowFileDiscovery: false }),
+    },
+  );
+}
+
+/**
  * In a shared drive, a Contributor can trash files but not delete them (Drive
  * answers DELETE with 404), so cleanup trashes. The drive's own 30-day trash
  * empties it.
@@ -436,6 +452,13 @@ async function imageEdits(event: Event) {
   );
   createdFiles.push(image.id);
   check("6", "Can calendar-automation@ upload into the image folder?", true, `file ${image.id}`);
+  const shared = await shareWithLink(image.id);
+  check(
+    "6b",
+    "Can calendar-automation@ make the upload viewable by anyone with the link?",
+    shared.status === 200,
+    shared.status === 200 ? "shared" : `status ${shared.status}: ${shared.text.slice(0, 120)}`,
+  );
 
   // An existing non-image attachment, as an organizer might have added.
   const withFlyer = await patchOrFail(event, { attachments: [asAttachment(flyer)] }, true);
@@ -471,7 +494,7 @@ async function imageEdits(event: Event) {
 
   await observe(
     "9b",
-    `In ${responder}'s Google Calendar, does the event show both attachments, and can they open the image?`,
+    `In ${responder}'s Google Calendar, does the event show both attachments, and can they open the image? (The flyer isn't shared, like an organizer's file; only the image should open.)`,
   );
 
   const removed = await patchOrFail(

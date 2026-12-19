@@ -98,10 +98,11 @@ npm run probe:event-edit
 | 4     | Title, location and description edits leave guests and responses alone       | Automatic |
 | 5     | A PATCH with an out-of-date ETag is refused with 412                         | Automatic |
 | 6     | `calendar-automation@` can upload into the image folder                      | Automatic |
+| 6b    | The upload can be made viewable by anyone with the link                      | Automatic |
 | 7     | The upload becomes the hero, with an existing attachment kept after it       | Automatic |
 | 8     | Attaching leaves responses alone                                             | Automatic |
 | 9     | The service account can read the upload, as the image proxy does             | Automatic |
-| 9b    | Guests see the attachments in Google Calendar                                | You look  |
+| 9b    | Guests see both attachments in Google Calendar, and can open the image       | You look  |
 | 10    | Removing the hero keeps the other attachment                                 | Automatic |
 | 11    | A series location change reaches every week except one with its own location | Automatic |
 | 12    | That overridden week still takes the series' new title                       | Automatic |
@@ -121,6 +122,9 @@ the save result's wording (R4.6).
   doesn't include every scope the script asks for. Check for typos and wait a few minutes.
 - **Check 9 fails with 404:** the service account can't see the folder. Check its Viewer
   share (PRD 009 setup).
+- **Check 6b fails with 403:** the shared drive, or the Admin console's Drive sharing
+  settings, don't allow sharing outside the organization. Guests then can't open
+  uploaded images in Google Calendar (PRD 018, R4.8).
 - **Files can't be deleted:** in a shared drive a Contributor can trash files but not
   delete them, and Drive answers the delete with 404. The probe trashes them; the shared
   drive's trash empties itself after 30 days.
