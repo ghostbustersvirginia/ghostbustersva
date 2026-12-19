@@ -159,6 +159,18 @@ export function parseEventTitle(rawTitle: string | null | undefined): ParsedTitl
   };
 }
 
+/**
+ * The chapter prefix as written in `raw` ("RVA" in "Interest - RVA - Picnic"),
+ * or null when the title has no known chapter prefix. The editor keeps it when
+ * the chapter doesn't change (PRD 018, R2.1).
+ */
+export function chapterPrefixText(rawTitle: string | null | undefined): string | null {
+  const leading = stripInterest((rawTitle ?? "").trim());
+  const match = PREFIX_PATTERN.exec(leading.text);
+  if (!match || !ALIAS_LOOKUP.get(normalizeAlias(match[1]))) return null;
+  return match[1].trim();
+}
+
 /* --- Contrast helpers (WCAG 2.x), used by tests to guard the palette --- */
 
 function channel(value: number): number {

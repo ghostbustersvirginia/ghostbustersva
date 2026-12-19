@@ -196,6 +196,28 @@ export async function readLateChanges(
 
 /* --- Sync lock (R7.5): keeps webhook sync and site RSVPs from racing ---- */
 
+/* --- Event edit audit (PRD 018, R4.12) ---------------------------------- */
+
+const EVENT_EDITS_KEY = "event-edits";
+const EVENT_EDITS_KEPT = 2000;
+
+/** Appends one entry (field names, never values), keeping the newest 2,000. */
+export async function appendEventEdit(entry: object): Promise<void> {
+  const redis = getRedis();
+  if (!redis) {
+    console.error("[member-calendar] Event edit not audited: Redis is not configured");
+    return;
+  }
+  try {
+    const pipeline = redis.pipeline();
+    pipeline.lpush(EVENT_EDITS_KEY, JSON.stringify(entry));
+    pipeline.ltrim(EVENT_EDITS_KEY, 0, EVENT_EDITS_KEPT - 1);
+    await pipeline.exec();
+  } catch (error) {
+    warn("appendEventEdit", error);
+  }
+}
+
 const LOCK_KEY = "calendar-sync-lock";
 
 export function withSyncLock<T>(fn: () => Promise<T>, waitMs = 8000): Promise<T> {

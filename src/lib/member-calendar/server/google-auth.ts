@@ -23,6 +23,8 @@ export const SCOPES = {
   cloudPlatform: "https://www.googleapis.com/auth/cloud-platform",
   /** Event images, read from a Drive folder shared with the service account (PRD 009). */
   drive: "https://www.googleapis.com/auth/drive.readonly",
+  /** Uploading event images as calendar-automation@ (PRD 018, R4.8). Delegated. */
+  driveFile: "https://www.googleapis.com/auth/drive.file",
   /** The membership spreadsheet, for access requests (PRD 013). */
   sheets: "https://www.googleapis.com/auth/spreadsheets",
 } as const;
@@ -131,12 +133,15 @@ async function delegatedTokenViaSignJwt(scopes: string[], subject: string): Prom
 }
 
 async function fetchAccessToken(scopes: string[]): Promise<string> {
-  // Calendar and the membership sheet (PRD 013) are delegated, so they act as
-  // calendar-automation@. Group lookups use the service account's own Groups
-  // Reader role, and Drive images a folder shared with the service account.
+  // Calendar, the membership sheet (PRD 013) and image uploads (PRD 018) are
+  // delegated, so they act as calendar-automation@: a service account can't
+  // own Drive files. Group lookups use the service account's own Groups Reader
+  // role, and image reads a folder shared with the service account.
   const delegated =
     memberEnv.accessMode() === "delegated" &&
-    (scopes.includes(SCOPES.calendar) || scopes.includes(SCOPES.sheets));
+    (scopes.includes(SCOPES.calendar) ||
+      scopes.includes(SCOPES.sheets) ||
+      scopes.includes(SCOPES.driveFile));
   const subject = delegated ? memberEnv.delegatedUser() : undefined;
   const rawKey = memberEnv.serviceAccountKey();
 

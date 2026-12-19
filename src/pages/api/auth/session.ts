@@ -29,6 +29,8 @@ import type { SessionState } from "../../../lib/member-calendar/types";
 
 export const prerender = false;
 
+const imageEditing = () => Boolean(memberEnv.eventImagesFolderId());
+
 export const GET: APIRoute = async ({ request }) => {
   const clientId = memberEnv.oauthClientId();
   try {
@@ -44,7 +46,13 @@ export const GET: APIRoute = async ({ request }) => {
       json({
         state: "member",
         clientId,
-        user: { email: session.email, name: session.name, isOrganizer: session.isOrganizer },
+        user: {
+          email: session.email,
+          name: session.name,
+          isOrganizer: session.isOrganizer,
+          canEditEvents: session.canEditEvents,
+          canEditEventImages: session.canEditEvents && imageEditing(),
+        },
         discord: await discordLinkState(session.email),
         calendarBoard: session.isOrganizer && calendarBoardEnabled(),
       } satisfies SessionState),
@@ -106,6 +114,7 @@ export const POST: APIRoute = async ({ request }) => {
       email: user.email,
       name: user.name,
       isOrganizer: membership.isOrganizer,
+      canEditEvents: membership.canEditEvents,
     });
     const headers = new Headers();
     headers.append("Set-Cookie", sessionCookieHeader(session, memberEnv.sessionSecret(), request));
@@ -114,7 +123,13 @@ export const POST: APIRoute = async ({ request }) => {
       {
         state: "member",
         clientId,
-        user: { email: user.email, name: user.name, isOrganizer: membership.isOrganizer },
+        user: {
+          email: user.email,
+          name: user.name,
+          isOrganizer: membership.isOrganizer,
+          canEditEvents: membership.canEditEvents,
+          canEditEventImages: membership.canEditEvents && imageEditing(),
+        },
         discord: await discordLinkState(user.email),
         calendarBoard: membership.isOrganizer && calendarBoardEnabled(),
       } satisfies SessionState,

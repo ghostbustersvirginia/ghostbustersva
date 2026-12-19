@@ -56,6 +56,25 @@ Content lives in this repository as plain files. Edit them directly and push to 
 
 ---
 
+## Editing Member Calendar Events (Officers)
+
+The member calendar shows events from the GBVA Events Google Calendar, not the files in `src/content/events/`. Officers can change those events from the calendar itself:
+
+1. Sign in at `/members/calendar`, open an event, and click **Edit**.
+2. Change the title, chapter, "Gauging interest", date and time, location, description, or image right where they appear. Cancel or Escape asks before throwing changes away.
+3. Click **Save**, or **Save and notify** to also email everyone who said Yes or Maybe. The button shows how many people that is. A plain Save sends no email.
+4. For a repeating event, choose **This event** or **All events in the series**. A new date or time can only be saved to one event. Saving to all events replaces any week that had its own value, and the dialog says how many first.
+
+Good to know:
+
+- Everyone who RSVP'd keeps their answer, even when the time moves.
+- If someone else changed the same field while you were editing, the dialog shows their version and keeps your other changes. Check the highlighted field and save again.
+- Title and time changes update the `#events-calendar` lists in Discord, and the event's Discord thread gets its usual change notice.
+- Events created on someone's personal calendar can't be edited here. Edit those in Google Calendar.
+- Who can edit, the image folder, and the rest of the setup are in [docs/GOOGLE_CALENDAR_SETUP.md](docs/GOOGLE_CALENDAR_SETUP.md), step 12.
+
+---
+
 ## Who to Contact / How to Request Changes
 
 - **Want something changed on the site?** Open a GitHub Issue describing what you need, or message the project lead directly.

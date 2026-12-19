@@ -105,6 +105,18 @@ export default defineConfig({
         access: "secret",
         optional: true,
       }),
+      // PRD 018: who can edit events (defaults to GBVA_ORGANIZERS_GROUP), and
+      // the shared Drive folder that uploaded event images go into.
+      GBVA_EVENT_EDITORS_GROUP: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
+      EVENT_IMAGES_FOLDER_ID: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
       GOOGLE_ACCESS_MODE: envField.string({
         context: "server",
         access: "secret",

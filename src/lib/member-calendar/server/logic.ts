@@ -128,12 +128,17 @@ export function displayNameFor(attendee: GoogleAttendee, storedNames: Map<string
   return attendee.displayName?.trim() || storedNames.get(email) || email.split("@")[0] || "Member";
 }
 
+/** No organizer means the calendar's own event, as Google sometimes omits it. */
+export function isOrganizedBy(event: GoogleEvent, calendarId: string): boolean {
+  const organizer = normalizeEmail(event.organizer?.email);
+  return !organizer || organizer === normalizeEmail(calendarId);
+}
+
 export function rsvpAvailability(
   event: GoogleEvent,
   calendarId: string,
 ): { allowed: boolean; reason: string | null } {
-  const organizer = normalizeEmail(event.organizer?.email);
-  if (organizer && organizer !== normalizeEmail(calendarId)) {
+  if (!isOrganizedBy(event, calendarId)) {
     return {
       allowed: false,
       reason:
@@ -232,6 +237,7 @@ export function normalizeEvent(event: GoogleEvent, ctx: NormalizeContext): Calen
     ),
     rsvpAllowed: availability.allowed,
     rsvpBlockedReason: availability.reason,
+    organizedBySite: isOrganizedBy(event, ctx.calendarId),
     discordThreadUrl: threadUrlFromEvent(event),
   };
 }
