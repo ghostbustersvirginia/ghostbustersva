@@ -249,6 +249,27 @@ export async function patchEvent(
   return data;
 }
 
+/**
+ * Insert a new event with no guest emails (PRD 019, R3.5). `body.id` is the
+ * browser's ID, so a repeat throws GoogleApiError(409) instead of making a
+ * second event.
+ */
+export async function insertEvent(
+  calendarId: string,
+  body: Record<string, unknown>,
+  options: { supportsAttachments?: boolean } = {},
+): Promise<GoogleEvent> {
+  const params = new URLSearchParams({ sendUpdates: "none" });
+  if (options.supportsAttachments) params.set("supportsAttachments", "true");
+  const { data } = await googleFetch<GoogleEvent>(
+    `${eventsUrl(calendarId, "")}?${params}`,
+    [SCOPES.calendar],
+    { method: "POST", body: JSON.stringify(body) },
+  );
+  if (!data) throw new GoogleApiError(500, "Empty insert response");
+  return data;
+}
+
 export interface WatchChannel {
   id: string;
   resourceId: string;

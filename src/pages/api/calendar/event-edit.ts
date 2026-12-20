@@ -10,7 +10,6 @@ import { memberEnv } from "../../../lib/member-calendar/server/env";
 import { normalizeForViewer } from "../../../lib/member-calendar/server/events-service";
 import {
   EditValidationError,
-  imageTypeOf,
   parseEditRequest,
 } from "../../../lib/member-calendar/server/event-edit";
 import {
@@ -29,8 +28,13 @@ import {
   serverError,
   withCookie,
 } from "../../../lib/member-calendar/server/http";
+import {
+  ImagePartError,
+  MAX_BODY_BYTES,
+  readImagePart,
+  TOO_LARGE,
+} from "../../../lib/member-calendar/server/image-part";
 import { checkRateLimit } from "../../../lib/rate-limit";
-import { MAX_IMAGE_BYTES } from "../../../lib/member-calendar/event-draft";
 import type {
   EventEditConflict,
   EventEditRequest,
@@ -39,32 +43,7 @@ import type {
 
 export const prerender = false;
 
-/** Under Vercel's 4.5 MB request limit (R4.8). */
-const MAX_BODY_BYTES = 4.5 * 1024 * 1024;
-
 const SERIES_FIELDS = ["title", "location", "description", "image"] as const;
-
-const TOO_LARGE = "That image is too large. Try a smaller one.";
-
-class ImagePartError extends Error {
-  constructor(
-    message: string,
-    public readonly status: 400 | 413,
-  ) {
-    super(message);
-  }
-}
-
-/** The `image` part, checked by size and by its first bytes (R4.8). */
-async function readImagePart(part: FormDataEntryValue | null): Promise<ImageUpload> {
-  if (!part || typeof part === "string")
-    throw new ImagePartError("Choose an image to upload.", 400);
-  if (part.size > MAX_IMAGE_BYTES) throw new ImagePartError(TOO_LARGE, 413);
-  const bytes = new Uint8Array(await part.arrayBuffer());
-  const mimeType = imageTypeOf(bytes);
-  if (!mimeType) throw new ImagePartError("Choose a PNG or JPEG image.", 400);
-  return { bytes, mimeType };
-}
 
 export const GET: APIRoute = async ({ request }) => {
   let check;

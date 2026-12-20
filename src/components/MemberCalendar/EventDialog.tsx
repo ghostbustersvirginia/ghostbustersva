@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FaDiscord, FaImage, FaPencil } from "react-icons/fa6";
 import { getChapter, GENERAL_SHORT } from "../../lib/member-calendar/chapters";
+import {
+  buildRawTitle,
+  createRequestFromDraft,
+  draftWhen,
+  MAX_EVENT_DAYS,
+  planEventDays,
+  whenProblem,
+} from "../../lib/member-calendar/event-draft";
 import type {
   CalendarEvent,
   EventChanges,
+  EventCreateResponse,
   EventEditField,
   EventEditResponse,
   EventEditScope,
@@ -12,7 +21,13 @@ import type {
   RsvpResponse,
   RsvpScope,
 } from "../../lib/member-calendar/types";
-import { EditConflictApiError, fetchSeriesOwnValues, saveEventEdit, sendRsvp } from "./api";
+import {
+  createEvent,
+  EditConflictApiError,
+  fetchSeriesOwnValues,
+  saveEventEdit,
+  sendRsvp,
+} from "./api";
 import { eventImageUrl, formatEventWhen, formatShortDate, STATUS_LABEL } from "./format";
 import EventLocation from "./EventLocation";
 import DescriptionEditor from "./EventEditor/DescriptionEditor";
@@ -38,6 +53,45 @@ interface Props {
   canEditImage?: boolean;
   /** An edit was saved (PRD 018, R3.9). */
   onEdited?: (event: CalendarEvent, scope: EventEditScope) => void;
+  /**
+   * A new-event form (PRD 019, R2): `event` is the blank event from
+   * `blankEvent`, and the dialog opens in edit mode with no RSVP or guests.
+   */
+  creating?: boolean;
+  /**
+   * The new event was added; `message` is for its dialog (PRD 019, R4.1).
+   * `days` holds every day's event, first day first (R5.1).
+   */
+  onCreated?: (event: CalendarEvent, message: DialogMessage, days: CalendarEvent[]) => void;
+  /** Shown when the dialog opens, such as "Event created." (PRD 019, R4.1). */
+  notice?: DialogMessage | null;
+}
+
+export type DialogMessage = { kind: "ok" | "error"; text: string };
+
+/** Shown on the new event (PRD 019, R4.1, R4.3). */
+function createdMessage(result: EventCreateResponse): DialogMessage {
+  if (result.imageSharing === "failed") {
+    return {
+      kind: "error",
+      text: "Event created, but the image couldn't be shared by link, so guests can't open it in Google Calendar. Share it from Google Drive, or change the image.",
+    };
+  }
+  const n = result.days.length;
+  return {
+    kind: "ok",
+    text: n > 1 ? `Event created: ${n} events, one for each day.` : "Event created.",
+  };
+}
+
+/** The day labels a new event will get, when it covers more than one day (R5.4). */
+function plannedDayLabels(draft: Parameters<typeof draftWhen>[0]): string[] | null {
+  const when = draftWhen(draft);
+  if (!when || whenProblem(when)) return null;
+  const title = buildRawTitle("", draft);
+  const days = planEventDays(title, when);
+  if (days.length <= 1 || days.length > MAX_EVENT_DAYS) return null;
+  return days.map((day) => day.title.slice(title.length).trim());
 }
 
 /** Shown after a save (PRD 018, R3.9, R4.6, R5.2). */
@@ -115,6 +169,9 @@ export default function EventDialog({
   canEdit = false,
   canEditImage = false,
   onEdited,
+  creating = false,
+  onCreated,
+  notice = null,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [scope, setScope] = useState<RsvpScope>("single");
@@ -122,17 +179,17 @@ export default function EventDialog({
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // Edit mode (PRD 018, R3).
-  const editor = useEventDraft(event);
-  const [editing, setEditing] = useState(false);
+  const editor = useEventDraft(event, creating);
+  const [editing, setEditing] = useState(creating);
+  // A new form doesn't show problems until "Create event" (PRD 019, R2.6).
+  const [showProblems, setShowProblems] = useState(!creating);
   const [saving, setSaving] = useState<"save" | "notify" | null>(null);
   const [notify, setNotify] = useState(false);
   const [discard, setDiscard] = useState<"cancel" | "close" | null>(null);
   const [choosingScope, setChoosingScope] = useState(false);
   const [ownValues, setOwnValues] = useState<Record<string, number> | null>(null);
   const [conflicts, setConflicts] = useState<EventEditField[]>([]);
-  const [editMessage, setEditMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(
-    null,
-  );
+  const [editMessage, setEditMessage] = useState<DialogMessage | null>(notice);
   const [imageChoice, setImageChoiceState] = useState<ImageChoice>(KEEP_IMAGE);
   const [choosingImage, setChoosingImage] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
@@ -201,7 +258,9 @@ export default function EventDialog({
   }
 
   function requestCancel() {
-    if (dirty) setDiscard("cancel");
+    // Cancelling a new event closes the form (PRD 019, R2.7).
+    if (creating) requestClose();
+    else if (dirty) setDiscard("cancel");
     else stopEditing();
   }
 
@@ -217,6 +276,10 @@ export default function EventDialog({
 
   async function startSave(withNotify: boolean) {
     setEditMessage(null);
+    if (creating) {
+      await create();
+      return;
+    }
     setNotify(withNotify);
     if (!event.recurringEventId) {
       await save("single", withNotify);
@@ -275,9 +338,41 @@ export default function EventDialog({
     }
   }
 
+  /** PRD 019, R2.6, R3: shows the problems first if there are any. */
+  async function create() {
+    if (!editor.valid) {
+      setShowProblems(true);
+      // After the problems render: focus the first field that has one.
+      requestAnimationFrame(() =>
+        dialogRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      );
+      return;
+    }
+    const request = createRequestFromDraft(event.id, draft, imageChoice.action === "set");
+    if (!request) return;
+    setSaving("save");
+    try {
+      const result = await createEvent(
+        request,
+        imageChoice.action === "set" ? imageChoice.blob : undefined,
+      );
+      onCreated?.(result.event, createdMessage(result), result.days);
+    } catch (error) {
+      if (onAuthError(error)) return;
+      setEditMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : "The event couldn't be created.",
+      });
+    } finally {
+      setSaving(null);
+    }
+  }
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
+    // A new event starts in the title (PRD 019, R2.1); showModal moved focus.
+    if (creating) titleInputRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -322,7 +417,8 @@ export default function EventDialog({
   }
 
   const titleId = `mc-dialog-title-${event.id}`;
-  const { draft, problems } = editor;
+  const { draft } = editor;
+  const problems = showProblems ? editor.problems : {};
   const rsvpLocked = pending !== null || editing;
   // In edit mode the image shows the choice; the event's own image otherwise.
   const shownEvent = editing ? editor.base : event;
@@ -355,12 +451,13 @@ export default function EventDialog({
         {editing ? (
           <header className="mc-dialog__header mc-dialog__header--editing">
             <h2 id={titleId} className="sr-only">
-              Editing {event.title}
+              {creating ? "New event" : `Editing ${event.title}`}
             </h2>
             {/* Actions first, so Tab order matches the layout: buttons on top, then
                 chapter, Interest and the title. */}
             <EditActions
-              canSave={dirty && editor.valid && !choosingScope}
+              creating={creating}
+              canSave={creating || (dirty && editor.valid && !choosingScope)}
               saving={saving}
               goingCount={event.counts.yes + event.counts.maybe}
               recurring={isRecurring}
@@ -505,6 +602,7 @@ export default function EventDialog({
         ) : (
           <p className="mc-dialog__when">{formatEventWhen(event)}</p>
         )}
+        {creating && <DayPlanHint labels={plannedDayLabels(draft)} />}
         {canEdit && !event.organizedBySite && (
           <p className="mc-edit-hint">
             Created on a personal calendar. Edit it in Google Calendar.
@@ -554,77 +652,79 @@ export default function EventDialog({
           </p>
         )}
 
-        <section className="mc-rsvp" aria-label="RSVP" aria-disabled={editing || undefined}>
-          <h3 className="mc-rsvp__title">Your RSVP</h3>
-          {event.rsvpAllowed ? (
-            <>
-              {isRecurring && (
-                <fieldset className="mc-rsvp__scope">
-                  <legend className="sr-only">Apply RSVP to</legend>
-                  <label>
-                    <input
-                      type="radio"
-                      name={`scope-${event.id}`}
-                      checked={scope === "single"}
-                      onChange={() => setScope("single")}
-                    />{" "}
-                    This event only
-                  </label>
-                  <label>
-                    <input
-                      type="radio"
-                      name={`scope-${event.id}`}
-                      checked={scope === "following"}
-                      onChange={() => setScope("following")}
-                    />{" "}
-                    This and following events
-                  </label>
-                </fieldset>
-              )}
-              <div className="mc-rsvp__buttons" role="group" aria-label="RSVP choices">
-                {CHOICES.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    className={`mc-btn mc-rsvp__btn${event.myStatus === c.value ? " is-current" : ""}`}
-                    aria-pressed={event.myStatus === c.value}
-                    disabled={rsvpLocked}
-                    onClick={() => submit(c.value)}
-                  >
-                    {pending === c.value ? "Saving…" : c.label}
-                  </button>
-                ))}
-                {event.myStatus && (
-                  <button
-                    type="button"
-                    className="mc-btn mc-btn--ghost mc-rsvp__btn"
-                    disabled={rsvpLocked}
-                    onClick={() => submit("remove")}
-                  >
-                    {pending === "remove" ? "Removing…" : "Remove RSVP"}
-                  </button>
+        {!creating && (
+          <section className="mc-rsvp" aria-label="RSVP" aria-disabled={editing || undefined}>
+            <h3 className="mc-rsvp__title">Your RSVP</h3>
+            {event.rsvpAllowed ? (
+              <>
+                {isRecurring && (
+                  <fieldset className="mc-rsvp__scope">
+                    <legend className="sr-only">Apply RSVP to</legend>
+                    <label>
+                      <input
+                        type="radio"
+                        name={`scope-${event.id}`}
+                        checked={scope === "single"}
+                        onChange={() => setScope("single")}
+                      />{" "}
+                      This event only
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name={`scope-${event.id}`}
+                        checked={scope === "following"}
+                        onChange={() => setScope("following")}
+                      />{" "}
+                      This and following events
+                    </label>
+                  </fieldset>
                 )}
-              </div>
-              <p className="mc-rsvp__note">
-                Yes or Maybe sends you a Google Calendar invitation from
-                calendar-automation@ghostbustersva.com. If the event doesn't appear on your
-                calendar, accept the invitation in the email. Remove takes it off again.
-              </p>
-              <p className="mc-rsvp__note">
-                Changing a Yes within 2 hours of the start time is recorded for organizers.
-              </p>
-            </>
-          ) : (
-            <p className="mc-alert mc-alert--info">{event.rsvpBlockedReason}</p>
-          )}
-          <div aria-live="polite">
-            {message && (
-              <p className={`mc-alert mc-alert--${message.kind === "ok" ? "ok" : "error"}`}>
-                {message.text}
-              </p>
+                <div className="mc-rsvp__buttons" role="group" aria-label="RSVP choices">
+                  {CHOICES.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      className={`mc-btn mc-rsvp__btn${event.myStatus === c.value ? " is-current" : ""}`}
+                      aria-pressed={event.myStatus === c.value}
+                      disabled={rsvpLocked}
+                      onClick={() => submit(c.value)}
+                    >
+                      {pending === c.value ? "Saving…" : c.label}
+                    </button>
+                  ))}
+                  {event.myStatus && (
+                    <button
+                      type="button"
+                      className="mc-btn mc-btn--ghost mc-rsvp__btn"
+                      disabled={rsvpLocked}
+                      onClick={() => submit("remove")}
+                    >
+                      {pending === "remove" ? "Removing…" : "Remove RSVP"}
+                    </button>
+                  )}
+                </div>
+                <p className="mc-rsvp__note">
+                  Yes or Maybe sends you a Google Calendar invitation from
+                  calendar-automation@ghostbustersva.com. If the event doesn't appear on your
+                  calendar, accept the invitation in the email. Remove takes it off again.
+                </p>
+                <p className="mc-rsvp__note">
+                  Changing a Yes within 2 hours of the start time is recorded for organizers.
+                </p>
+              </>
+            ) : (
+              <p className="mc-alert mc-alert--info">{event.rsvpBlockedReason}</p>
             )}
-          </div>
-        </section>
+            <div aria-live="polite">
+              {message && (
+                <p className={`mc-alert mc-alert--${message.kind === "ok" ? "ok" : "error"}`}>
+                  {message.text}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
 
         {editing ? (
           <EditableLocation
@@ -660,34 +760,50 @@ export default function EventDialog({
           </div>
         )}
 
-        <section className="mc-attendees" aria-label="Who's going">
-          <h3 className="mc-rsvp__title">
-            Who's going{" "}
-            <span className="mc-attendees__counts">
-              {event.counts.yes} yes · {event.counts.maybe} maybe · {event.counts.no} no
-            </span>
-          </h3>
-          {GROUPS.map((group) => {
-            const people = event.attendees.filter((a) => a.status === group.status);
-            if (people.length === 0) return null;
-            return (
-              <div key={group.status} className="mc-attendees__group">
-                <h4>{group.label}</h4>
-                <ul>
-                  {people.map((p, i) => (
-                    <li key={`${p.name}-${i}`}>
-                      {p.name}
-                      {p.isMe && " (you)"}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-          {event.attendees.length === 0 && <p className="mc-panel__fine">No RSVPs yet.</p>}
-        </section>
+        {!creating && (
+          <section className="mc-attendees" aria-label="Who's going">
+            <h3 className="mc-rsvp__title">
+              Who's going{" "}
+              <span className="mc-attendees__counts">
+                {event.counts.yes} yes · {event.counts.maybe} maybe · {event.counts.no} no
+              </span>
+            </h3>
+            {GROUPS.map((group) => {
+              const people = event.attendees.filter((a) => a.status === group.status);
+              if (people.length === 0) return null;
+              return (
+                <div key={group.status} className="mc-attendees__group">
+                  <h4>{group.label}</h4>
+                  <ul>
+                    {people.map((p, i) => (
+                      <li key={`${p.name}-${i}`}>
+                        {p.name}
+                        {p.isMe && " (you)"}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+            {event.attendees.length === 0 && <p className="mc-panel__fine">No RSVPs yet.</p>}
+          </section>
+        )}
       </div>
     </dialog>
+  );
+}
+
+/** "This adds 3 events, one per day: (Friday), (Saturday), (Sunday)." (PRD 019, R5.4) */
+function DayPlanHint({ labels }: { labels: string[] | null }) {
+  return (
+    <div aria-live="polite">
+      {labels && (
+        <p className="mc-edit-hint">
+          This adds {labels.length} events, one for each day, with the same hours:{" "}
+          {labels.join(", ")}. Each later day links to the first.
+        </p>
+      )}
+    </div>
   );
 }
 

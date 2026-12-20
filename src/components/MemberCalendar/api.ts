@@ -3,6 +3,8 @@ import type {
   ApiError,
   CalendarBoardResponse,
   CalendarEvent,
+  EventCreateRequest,
+  EventCreateResponse,
   EventEditConflict,
   EventEditField,
   EventEditRequest,
@@ -196,6 +198,17 @@ export async function saveEventEdit(
     }
     throw error;
   }
+}
+
+/** Add a new event (PRD 019, R3). */
+export function createEvent(event: EventCreateRequest, image?: Blob): Promise<EventCreateResponse> {
+  const form = new FormData();
+  form.set("event", JSON.stringify(event));
+  if (image) form.set("image", image, image.type === "image/png" ? "image.png" : "image.jpg");
+  return request<EventCreateResponse>("/api/calendar/event-create", {
+    method: "POST",
+    body: form,
+  });
 }
 
 /** How many occurrences have their own value per field, for the series choice (R3.7). */

@@ -9,7 +9,8 @@ import {
 } from "../../../lib/member-calendar/event-draft";
 import type { CalendarEvent, EventEditField } from "../../../lib/member-calendar/types";
 
-export function useEventDraft(event: CalendarEvent) {
+/** `creating`: a new event, which also checks the multi-day rules (PRD 019, R5.5). */
+export function useEventDraft(event: CalendarEvent, creating = false) {
   /** The event as the editor started from it: the `from` of every change. */
   const [base, setBase] = useState(event);
   const [draft, setDraft] = useState(() => draftFromEvent(event));
@@ -17,7 +18,7 @@ export function useEventDraft(event: CalendarEvent) {
   const [descriptionVersion, setDescriptionVersion] = useState(0);
 
   const changes = useMemo(() => diffDraft(base, draft), [base, draft]);
-  const problems = useMemo(() => validateDraft(base, draft), [base, draft]);
+  const problems = useMemo(() => validateDraft(base, draft, creating), [base, draft, creating]);
   const dirty = Object.keys(changes).length > 0;
   const valid = Object.keys(problems).length === 0;
 
