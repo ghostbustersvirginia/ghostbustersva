@@ -60,10 +60,11 @@ import type {
 import { fetchEvent, fetchEventsRange } from "./api";
 import ChapterFilter from "./ChapterFilter";
 import ChapterLegend from "./ChapterLegend";
-import EventDialog, { VirtualIcon } from "./EventDialog";
+import EventDialog, { VirtualIcon, type DialogMessage } from "./EventDialog";
+import { blankEvent, newEventId } from "../../lib/member-calendar/event-draft";
 import { cellDateKey, eventImageUrl } from "./format";
 import SearchResults from "./SearchResults";
-import { FaClockRotateLeft, FaMagnifyingGlass, FaMapLocationDot } from "react-icons/fa6";
+import { FaClockRotateLeft, FaMagnifyingGlass, FaMapLocationDot, FaPlus } from "react-icons/fa6";
 import RsvpFilterMenu from "./RsvpFilterMenu";
 import DistanceMenu from "./DistanceMenu";
 import EventHoverCard from "./EventHoverCard";
@@ -185,6 +186,10 @@ export default function CalendarView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  // A new-event form (PRD 019, R2), and the message its event opens with (R4.1).
+  const [newEvent, setNewEvent] = useState<CalendarEvent | null>(null);
+  const [notice, setNotice] = useState<DialogMessage | null>(null);
+  const newEventButtonRef = useRef<HTMLButtonElement>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [listRange, setListRange] = useState<ListRange>(
     () =>
@@ -390,9 +395,25 @@ export default function CalendarView({
 
   const openEvent = useCallback((event: CalendarEvent) => {
     calendarRef.current?.getApi().gotoDate(event.start.slice(0, 10));
+    setNotice(null);
     setSelected(event);
     writeEventParam(event.id);
   }, []);
+
+  /** PRD 019, R4.1, R4.2: show the new event on the calendar and in the dialog. */
+  const handleCreated = useCallback(
+    (event: CalendarEvent, message: DialogMessage, days: CalendarEvent[]) => {
+      setNewEvent(null);
+      const added = new Set(days.map((e) => e.id));
+      setEvents((list) => [...list.filter((e) => !added.has(e.id)), ...days]);
+      setSearchPool(null);
+      calendarRef.current?.getApi().gotoDate(event.start.slice(0, 10));
+      setNotice(message);
+      setSelected(event);
+      writeEventParam(event.id);
+    },
+    [],
+  );
 
   // Filters apply in order: search, past-events toggle, then chapters. The
   // chapter filter's "+N hidden" markers only count events that pass the first two.
@@ -582,6 +603,7 @@ export default function CalendarView({
       hideHover();
       const source = info.event.extendedProps.source as CalendarEvent | undefined;
       if (!source) return;
+      setNotice(null);
       setSelected(source);
       writeEventParam(source.id);
     },
@@ -589,6 +611,7 @@ export default function CalendarView({
   );
 
   const closeDialog = useCallback(() => {
+    setNotice(null);
     setSelected(null);
     writeEventParam(null);
   }, []);
@@ -806,6 +829,20 @@ export default function CalendarView({
         {home && <DistanceMenu within={within} onChange={setWithin} />}
         <ChapterFilter hidden={hidden} onChange={updateHidden} />
         {inListView && <ListRangeControls range={listRange} onChange={setListRange} />}
+        {canEditEvents && (
+          <div className="mc-togglebar">
+            <button
+              ref={newEventButtonRef}
+              type="button"
+              className="mc-togglebar__btn"
+              title="Add an event to the GBVA Events calendar"
+              onClick={() => setNewEvent(blankEvent(newEventId()))}
+            >
+              <FaPlus aria-hidden="true" />
+              <span className="mc-togglebar__label">New event</span>
+            </button>
+          </div>
+        )}
         <div className="mc-toolbar__status" aria-live="polite">
           {loading && <span>Loading events…</span>}
         </div>
@@ -912,10 +949,30 @@ export default function CalendarView({
 
       <ChapterLegend hidden={hidden} onToggle={toggleChapter} />
 
+      {newEvent && (
+        <EventDialog
+          // Not the event ID: the created event's dialog uses that key, and
+          // React would keep this form's state for it.
+          key={`new-${newEvent.id}`}
+          event={newEvent}
+          creating
+          onClose={() => {
+            setNewEvent(null);
+            requestAnimationFrame(() => newEventButtonRef.current?.focus());
+          }}
+          onUpdated={() => {}}
+          onAuthError={onAuthError}
+          canEdit
+          canEditImage={canEditEventImages}
+          onCreated={handleCreated}
+        />
+      )}
+
       {selected && (
         <EventDialog
           key={selected.id}
           event={selected}
+          notice={notice}
           onClose={closeDialog}
           onUpdated={handleUpdated}
           onAuthError={onAuthError}

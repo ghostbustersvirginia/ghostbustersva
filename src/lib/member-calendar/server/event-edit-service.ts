@@ -211,27 +211,23 @@ export async function seriesOwnValues(
   );
 }
 
+export interface UploadedImage {
+  fileId: string;
+  hero: GoogleAttachment;
+  sharing: "shared" | "failed";
+}
+
 /**
- * Uploads the new hero into the image folder and shares it by link. Sharing
- * failing doesn't stop the save; the result says so (R4.8).
+ * Uploads a hero image into the image folder, named for `named` (the event
+ * as it will be saved), and shares it by link. Sharing failing doesn't stop
+ * the save; the result says so (R4.8). Also used for new events (PRD 019, R3.4).
  */
-async function uploadHero(
-  calendarId: string,
-  request: EventEditRequest,
+export async function uploadEventImage(
+  named: GoogleEvent,
   image: ImageUpload,
-): Promise<{ fileId: string; hero: GoogleAttachment; sharing: "shared" | "failed" }> {
+): Promise<UploadedImage> {
   const folderId = memberEnv.eventImagesFolderId();
   if (!folderId) throw new EditValidationError("Image editing isn't set up.");
-  const opened = await readOrThrow(calendarId, request.eventId);
-  assertEditable(opened, calendarId);
-  // Named for the event as it will be saved.
-  const named: GoogleEvent = {
-    ...opened,
-    summary: request.changes.title?.to.trim() ?? opened.summary,
-    start: request.changes.when
-      ? (buildEventPatch({ when: request.changes.when }).start as GoogleEvent["start"])
-      : opened.start,
-  };
   const file = await uploadDriveFile(
     folderId,
     imageFileName(named, image.mimeType),
@@ -243,7 +239,7 @@ async function uploadHero(
     await shareDriveFileWithLink(file.id);
   } catch (error) {
     sharing = "failed";
-    console.error(`[member-calendar] image link sharing failed event=${request.eventId}:`, error);
+    console.error(`[member-calendar] image link sharing failed event=${named.id}:`, error);
   }
   return {
     fileId: file.id,
@@ -254,6 +250,35 @@ async function uploadHero(
     },
     sharing,
   };
+}
+
+/** Trashes an upload the save didn't use. Never throws. */
+export async function discardUpload(upload: UploadedImage): Promise<void> {
+  await trashDriveFile(upload.fileId).catch((error: unknown) =>
+    console.error(`[member-calendar] couldn't trash an unused upload:`, error),
+  );
+}
+
+/** The edit's new image, named for the event as it will be saved. */
+async function uploadHero(
+  calendarId: string,
+  request: EventEditRequest,
+  image: ImageUpload,
+): Promise<UploadedImage> {
+  if (!memberEnv.eventImagesFolderId())
+    throw new EditValidationError("Image editing isn't set up.");
+  const opened = await readOrThrow(calendarId, request.eventId);
+  assertEditable(opened, calendarId);
+  return uploadEventImage(
+    {
+      ...opened,
+      summary: request.changes.title?.to.trim() ?? opened.summary,
+      start: request.changes.when
+        ? (buildEventPatch({ when: request.changes.when }).start as GoogleEvent["start"])
+        : opened.start,
+    },
+    image,
+  );
 }
 
 export async function applyEventEdit(input: {
@@ -276,28 +301,25 @@ export async function applyEventEdit(input: {
   try {
     outcome = await saveEdit(calendarId, request, editor, upload);
   } catch (error) {
-    if (upload) {
-      await trashDriveFile(upload.fileId).catch((trashError: unknown) =>
-        console.error(`[member-calendar] couldn't trash an unused upload:`, trashError),
-      );
-    }
+    if (upload) await discardUpload(upload);
     throw error;
   }
   if (request.notify) outcome.notified = await notifyGoing(calendarId, request, outcome.event);
-  scheduleBoardRefresh(request.changes);
+  if (request.changes.title || request.changes.when) scheduleBoardRefresh();
   return outcome;
 }
 
 /**
  * R7.2: the #events-calendar lists show each event's title, date and time, so
- * they're refreshed after a save that changes one, once the response is sent.
- * Best effort: a failure is logged, and the daily cron catches up.
+ * they're refreshed after a save that changes one, or adds an event (PRD 019,
+ * R4.4), once the response is sent. Best effort: a failure is logged, and the
+ * daily cron catches up.
  */
-function scheduleBoardRefresh(changes: EventChanges): void {
-  if (!(changes.title || changes.when) || !calendarBoardEnabled()) return;
+export function scheduleBoardRefresh(): void {
+  if (!calendarBoardEnabled()) return;
   waitUntil(
     refreshCalendarBoard().catch((error: unknown) => {
-      console.error("[member-calendar] calendar board refresh after an edit failed:", error);
+      console.error("[member-calendar] calendar board refresh after a save failed:", error);
     }),
   );
 }
@@ -356,7 +378,7 @@ async function saveEdit(
   calendarId: string,
   request: EventEditRequest,
   editor: string,
-  upload: { hero: GoogleAttachment; sharing: "shared" | "failed" } | null,
+  upload: UploadedImage | null,
 ): Promise<EventEditOutcome> {
   const outcome = await withSyncLock(async () => {
     const selected = await readOrThrow(calendarId, request.eventId);

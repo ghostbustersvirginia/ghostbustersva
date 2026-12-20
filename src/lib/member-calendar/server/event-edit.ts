@@ -1,8 +1,10 @@
 /**
- * Pure rules for saving an edited event (PRD 018, R4, R5). No network or
- * storage, so they're easy to test, and a create endpoint can reuse them (R9).
+ * Pure rules for saving an edited event (PRD 018, R4, R5) and for adding a
+ * new one (PRD 019, R3). No network or storage, so they're easy to test.
  */
 import {
+  isEventId,
+  multiDayProblem,
   MAX_DESCRIPTION_LENGTH,
   MAX_LOCATION_LENGTH,
   MAX_TITLE_LENGTH,
@@ -13,6 +15,7 @@ import {
 } from "../event-draft";
 import type {
   EventChanges,
+  EventCreateRequest,
   EventEditField,
   EventEditRequest,
   EventEditScope,
@@ -99,33 +102,135 @@ export function parseEditRequest(input: unknown): EventEditRequest {
   return request;
 }
 
-/** R4.3: what any save must satisfy before Google is called. */
-export function validateEdit(request: EventEditRequest): void {
-  const { changes, scope } = request;
-  if (Object.keys(changes).length === 0) throw new EditValidationError("Nothing to save.");
-  if (changes.title) {
-    const title = changes.title.to.trim();
+/**
+ * The rules every saved value must meet (PRD 018, R4.3), for edits and new
+ * events alike (PRD 019, R3.3). Only the values given are checked.
+ */
+export function checkValues(values: {
+  title?: string;
+  when?: EventWhen;
+  location?: string;
+  description?: string;
+}): void {
+  if (values.title !== undefined) {
+    const title = values.title.trim();
     if (!title) throw new EditValidationError("Add a title.");
     if (title.length > MAX_TITLE_LENGTH) {
       throw new EditValidationError(`Keep the title under ${MAX_TITLE_LENGTH} characters.`);
     }
   }
-  if (changes.when) {
-    if (scope === "series") {
-      throw new EditValidationError("A date or time change can only be saved to this event.");
-    }
-    const problem = whenProblem(changes.when.to);
+  if (values.when) {
+    const problem = whenProblem(values.when);
     if (problem) throw new EditValidationError(problem);
   }
-  if (changes.location && changes.location.to.trim().length > MAX_LOCATION_LENGTH) {
+  if (values.location !== undefined && values.location.trim().length > MAX_LOCATION_LENGTH) {
     throw new EditValidationError("That location is too long.");
   }
-  if (changes.description && changes.description.to.length > MAX_DESCRIPTION_LENGTH) {
+  if (values.description !== undefined && values.description.length > MAX_DESCRIPTION_LENGTH) {
     throw new EditValidationError("The description is too long for Google Calendar.");
   }
+}
+
+/** R4.3: what any save must satisfy before Google is called. */
+export function validateEdit(request: EventEditRequest): void {
+  const { changes, scope } = request;
+  if (Object.keys(changes).length === 0) throw new EditValidationError("Nothing to save.");
+  if (changes.when && scope === "series") {
+    throw new EditValidationError("A date or time change can only be saved to this event.");
+  }
+  checkValues({
+    title: changes.title?.to,
+    when: changes.when?.to,
+    location: changes.location?.to,
+    description: changes.description?.to,
+  });
   if (changes.image?.to === "remove" && changes.image.from === null) {
     throw new EditValidationError("This event has no image to remove.");
   }
+}
+
+/* --- New events (PRD 019, R3) -------------------------------------------- */
+
+/** The `event` JSON part of a create, checked for shape and the R3.3 rules. */
+export function parseCreateRequest(input: unknown): EventCreateRequest {
+  if (!isObject(input)) throw new EditValidationError("Bad request.");
+  const when = parseWhen(input.when);
+  const strings = [input.title, input.location, input.description];
+  if (
+    typeof input.eventId !== "string" ||
+    !isEventId(input.eventId) ||
+    !when ||
+    !strings.every((value) => typeof value === "string") ||
+    typeof input.image !== "boolean"
+  ) {
+    throw new EditValidationError("Bad request.");
+  }
+  const request: EventCreateRequest = {
+    eventId: input.eventId,
+    title: (input.title as string).trim(),
+    when,
+    location: (input.location as string).trim(),
+    description: (input.description as string).trim(),
+    image: input.image,
+  };
+  checkValues(request);
+  const multiDay = multiDayProblem(request.title, request.when);
+  if (multiDay) throw new EditValidationError(multiDay.message);
+  return request;
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * The line at the top of a later day's description (PRD 019, R5.3): which day
+ * it is, and a link to the first day's event on the member calendar.
+ */
+export function firstDayLink(input: {
+  day: number;
+  days: number;
+  firstTitle: string;
+  firstUrl: string;
+}): string {
+  return (
+    `<p>Day ${input.day} of ${input.days}. First day: ` +
+    `<a href="${escapeHtml(input.firstUrl)}">${escapeHtml(input.firstTitle)}</a></p>`
+  );
+}
+
+/** Google `start`/`end` for an insert: only the fields used, no nulls. */
+function insertWhen(when: EventWhen) {
+  const google = whenToGoogle(when);
+  const strip = (value: Record<string, string | null>) =>
+    Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null));
+  return { start: strip(google.start), end: strip(google.end) };
+}
+
+/**
+ * The insert body (R3.5): no guests, the calendar's default reminders, the
+ * description sanitized, and the uploaded image when there is one.
+ */
+export function buildInsertBody(
+  request: EventCreateRequest,
+  hero: GoogleAttachment | null = null,
+): Record<string, unknown> {
+  return {
+    id: request.eventId,
+    summary: request.title,
+    ...insertWhen(request.when),
+    ...(request.location ? { location: request.location } : {}),
+    ...(request.description ? { description: sanitizeDescription(request.description) ?? "" } : {}),
+    ...(hero ? { attachments: [writable(hero)] } : {}),
+  };
+}
+
+/** The values a create sets, as audit field names (R4.5). */
+export function createdFields(request: EventCreateRequest): EventEditField[] {
+  return FIELDS.filter((field) => {
+    if (field === "title" || field === "when") return true;
+    if (field === "image") return request.image;
+    return Boolean(request[field]);
+  });
 }
 
 /* --- Images (R4.8, R4.9) ------------------------------------------------ */
@@ -290,6 +395,8 @@ export function restoredAttendees(
 
 export interface EventEditAuditEntry {
   at: string;
+  /** "create" for a new event (PRD 019, R4.5). */
+  action: "edit" | "create";
   editor: string;
   eventId: string;
   scope: EventEditScope;
@@ -299,19 +406,25 @@ export interface EventEditAuditEntry {
 }
 
 export function auditEntry(input: {
+  action?: EventEditAuditEntry["action"];
   editor: string;
   eventId: string;
   scope: EventEditScope;
-  changes: EventChanges;
+  /** The changes, or for a new event the fields it set. */
+  changes: EventChanges | EventEditField[];
   notified: boolean;
   now?: Date;
 }): EventEditAuditEntry {
+  const { changes } = input;
   return {
     at: (input.now ?? new Date()).toISOString(),
+    action: input.action ?? "edit",
     editor: normalizeEmail(input.editor),
     eventId: input.eventId,
     scope: input.scope,
-    fields: FIELDS.filter((field) => input.changes[field] !== undefined),
+    fields: Array.isArray(changes)
+      ? changes
+      : FIELDS.filter((field) => changes[field] !== undefined),
     notified: input.notified,
   };
 }
