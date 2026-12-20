@@ -334,10 +334,12 @@ These checks prove the setup works before any site code exists.
       It should return `groups/<id>`.
 - [x] Remove any temporary Token Creator grant you gave yourself.
 
-## 12. Editing events from the member calendar (PRD 018)
+## 12. Adding and editing events from the member calendar (PRD 018, PRD 019)
 
 Editors change an event's title, chapter, date and time, location, description and image
-from the event dialog. Saves go to Google as `calendar-automation@`, so they need Part B.
+from the event dialog, and add new events with **New event** in the toolbar. Both go to
+Google as `calendar-automation@`, so they need Part B. Adding events needs nothing beyond
+the setup below.
 
 - [ ] **Who can edit:** members of `GBVA_EVENT_EDITORS_GROUP`, checked live on every
       save. Leave it unset to use `GBVA_ORGANIZERS_GROUP` (officers). A different group

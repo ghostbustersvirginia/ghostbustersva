@@ -181,6 +181,29 @@ export interface NotifyResult {
   error?: true;
 }
 
+/** The `event` part of `POST /api/calendar/event-create` (PRD 019, R3.2). */
+export interface EventCreateRequest {
+  /** Made by the browser, once per form (R3.6). */
+  eventId: string;
+  /** The full title as saved, with any chapter and Interest prefixes. */
+  title: string;
+  when: EventWhen;
+  location: string;
+  /** HTML; sanitized on save. */
+  description: string;
+  /** An `image` file part comes with the request. */
+  image: boolean;
+}
+
+export interface EventCreateResponse {
+  ok: true;
+  /** The first day: the event the dialog opens. */
+  event: CalendarEvent;
+  /** Every day's event, first day first; one for a one-day event (R5.1). */
+  days: CalendarEvent[];
+  imageSharing: "not-needed" | "shared" | "failed";
+}
+
 /** 409 when someone else changed a field first (R4.4). */
 export interface EventEditConflict {
   ok: false;

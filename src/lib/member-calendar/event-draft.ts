@@ -7,7 +7,8 @@
  */
 import { Temporal } from "temporal-polyfill";
 import { chapterPrefixText, getChapter, parseEventTitle, type ChapterKey } from "./chapters";
-import type { CalendarEvent, EventChanges, EventWhen } from "./types";
+import { splitDaySuffix } from "./day-suffix";
+import type { CalendarEvent, EventChanges, EventCreateRequest, EventWhen } from "./types";
 
 export const EVENT_TIME_ZONE = "America/New_York";
 export const MAX_TITLE_LENGTH = 200;
@@ -34,6 +35,23 @@ export interface EventDraft {
   endTime: string;
   location: string;
   descriptionHtml: string;
+}
+
+/* --- New event IDs (PRD 019, R3.6) -------------------------------------- */
+
+const EVENT_ID = /^[a-v0-9]{32}$/;
+
+/**
+ * An ID for a new event, made once per form so a repeated request finds the
+ * first event instead of making a second. Google takes a–v and 0–9; a UUID's
+ * hex digits fit.
+ */
+export function newEventId(): string {
+  return crypto.randomUUID().replaceAll("-", "");
+}
+
+export function isEventId(value: string): boolean {
+  return EVENT_ID.test(value);
 }
 
 /* --- Dates and times ---------------------------------------------------- */
@@ -186,6 +204,161 @@ export function draftFromEvent(event: CalendarEvent): EventDraft {
   };
 }
 
+/**
+ * The event a new-event form starts from (PRD 019, R2.3): no title, General,
+ * tomorrow from 6:00 to 8:00 PM Eastern. `id` is the form's event ID (R3.6).
+ */
+export function blankEvent(id: string, now: Date = new Date()): CalendarEvent {
+  const tomorrow = Temporal.Instant.fromEpochMilliseconds(now.getTime())
+    .toZonedDateTimeISO(EVENT_TIME_ZONE)
+    .toPlainDate()
+    .add({ days: 1 })
+    .toString();
+  return {
+    id,
+    recurringEventId: null,
+    title: "",
+    rawTitle: "",
+    chapter: null,
+    interest: false,
+    start: `${tomorrow}T18:00:00`,
+    end: `${tomorrow}T20:00:00`,
+    allDay: false,
+    location: null,
+    mapQuery: null,
+    mapLabel: null,
+    mapUrl: null,
+    image: null,
+    descriptionHtml: null,
+    htmlLink: null,
+    myStatus: null,
+    counts: { yes: 0, maybe: 0, no: 0 },
+    attendees: [],
+    changedSinceRsvp: false,
+    rsvpAllowed: false,
+    rsvpBlockedReason: null,
+    organizedBySite: true,
+    discordThreadUrl: null,
+  };
+}
+
+/** The create request for a filled-in form (PRD 019, R3.2), or null if a date is missing. */
+export function createRequestFromDraft(
+  id: string,
+  draft: EventDraft,
+  image: boolean,
+): EventCreateRequest | null {
+  const when = draftWhen(draft);
+  if (!when) return null;
+  return {
+    eventId: id,
+    title: buildRawTitle("", draft),
+    when,
+    location: draft.location.trim(),
+    description: draft.descriptionHtml.trim(),
+    image,
+  };
+}
+
+/* --- Multi-day events (PRD 019, R5) ------------------------------------- */
+
+/** The most days one new event can have (R5.5). */
+export const MAX_EVENT_DAYS = 14;
+/** Up to a week, each day's weekday is unique; longer events use "Day N" (R5.2). */
+const MAX_WEEKDAY_LABELS = 7;
+
+const WEEKDAY_NAMES = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+
+export interface PlannedDay {
+  /** The title with its day suffix, such as "Picnic (Saturday)"; the title alone for one day. */
+  title: string;
+  when: EventWhen;
+}
+
+/** The dates from `first` to `last`, inclusive. */
+function datesBetween(first: string, last: string): string[] {
+  const dates: string[] = [];
+  for (
+    let d = Temporal.PlainDate.from(first);
+    Temporal.PlainDate.compare(d, Temporal.PlainDate.from(last)) <= 0;
+    d = d.add({ days: 1 })
+  ) {
+    dates.push(d.toString());
+    if (dates.length > MAX_EVENT_DAYS) break;
+  }
+  return dates;
+}
+
+/**
+ * The events a new event becomes (R5.1): one per day, each with the same
+ * hours, titled with a day suffix (PRD 017, R1.1). An event on one date, or a
+ * timed one ending at or before its start time (overnight), stays one event.
+ * Assumes `when` is valid; stops counting past MAX_EVENT_DAYS + 1 days.
+ */
+export function planEventDays(title: string, when: EventWhen): PlannedDay[] {
+  let dates: string[];
+  if (when.allDay) {
+    dates = datesBetween(when.startDate, addDays(when.endDate, -1));
+  } else {
+    const startTime = when.start.slice(11);
+    const endTime = when.end.slice(11);
+    dates = endTime > startTime ? datesBetween(when.start.slice(0, 10), when.end.slice(0, 10)) : [];
+  }
+  if (dates.length <= 1) return [{ title, when }];
+  const weekdays = dates.length <= MAX_WEEKDAY_LABELS;
+  return dates.map((date, i) => ({
+    title: `${title} (${weekdays ? WEEKDAY_NAMES[Temporal.PlainDate.from(date).dayOfWeek - 1] : `Day ${i + 1}`})`,
+    when: when.allDay
+      ? { allDay: true, startDate: date, endDate: addDays(date, 1) }
+      : {
+          allDay: false,
+          start: `${date}T${when.start.slice(11)}`,
+          end: `${date}T${when.end.slice(11)}`,
+        },
+  }));
+}
+
+/** Why a new event can't be split into days, or null (R5.5). */
+export function multiDayProblem(
+  title: string,
+  when: EventWhen,
+): { field: "title" | "when"; message: string } | null {
+  const days = planEventDays(title.trim(), when);
+  if (days.length > MAX_EVENT_DAYS) {
+    return {
+      field: "when",
+      message: `An event can be at most ${MAX_EVENT_DAYS} days. Add longer ones in Google Calendar.`,
+    };
+  }
+  if (days.length === 1) return null;
+  if (splitDaySuffix(title)) {
+    return {
+      field: "title",
+      message: "Leave the day off the title. Each day's event gets its own, such as “(Saturday)”.",
+    };
+  }
+  if (days.some((day) => day.title.length > MAX_TITLE_LENGTH)) {
+    return {
+      field: "title",
+      message: `Keep the title under ${MAX_TITLE_LENGTH} characters with the day added.`,
+    };
+  }
+  return null;
+}
+
+/** Day `index`'s event ID: the form's ID for the first day, then two digits added (R5.6). */
+export function dayEventId(eventId: string, index: number): string {
+  return index === 0 ? eventId : `${eventId}${String(index + 1).padStart(2, "0")}`;
+}
+
 /** The draft's date and time as an EventWhen, or null if a date is missing or invalid. */
 export function draftWhen(draft: EventDraft): EventWhen | null {
   if (draft.allDay) {
@@ -201,8 +374,15 @@ export function draftWhen(draft: EventDraft): EventWhen | null {
 
 export type DraftProblems = Partial<Record<"title" | "when" | "location" | "description", string>>;
 
-/** Messages to show next to fields; empty when the draft can be saved. */
-export function validateDraft(event: CalendarEvent, draft: EventDraft): DraftProblems {
+/**
+ * Messages to show next to fields; empty when the draft can be saved. A new
+ * event (`creating`) also can't break the multi-day rules (PRD 019, R5.5).
+ */
+export function validateDraft(
+  event: CalendarEvent,
+  draft: EventDraft,
+  creating = false,
+): DraftProblems {
   const problems: DraftProblems = {};
   const raw = buildRawTitle(event.rawTitle, draft);
   if (!draft.title.trim()) {
@@ -228,6 +408,10 @@ export function validateDraft(event: CalendarEvent, draft: EventDraft): DraftPro
   }
   if (draft.descriptionHtml.length > MAX_DESCRIPTION_LENGTH) {
     problems.description = "The description is too long for Google Calendar.";
+  }
+  if (creating && when && !problems.when && !problems.title) {
+    const multiDay = multiDayProblem(raw, when);
+    if (multiDay) problems[multiDay.field] = multiDay.message;
   }
   return problems;
 }

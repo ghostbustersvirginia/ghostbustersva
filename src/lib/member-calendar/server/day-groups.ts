@@ -7,51 +7,15 @@
  * other. Pure: no Redis, Google or Discord.
  */
 import type { GoogleEvent } from "./google-api";
+import { splitDaySuffix } from "../day-suffix";
 import { eventStartMs } from "./logic";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Days of one event start no more than this far apart (R1.4, D6). */
 export const DAY_WINDOW_MS = 6 * DAY_MS;
 
-const WEEKDAYS = [
-  "monday",
-  "mon",
-  "tuesday",
-  "tues",
-  "tue",
-  "wednesday",
-  "weds",
-  "wed",
-  "thursday",
-  "thurs",
-  "thur",
-  "thu",
-  "friday",
-  "fri",
-  "saturday",
-  "sat",
-  "sunday",
-  "sun",
-].join("|");
-
-const SUFFIX = new RegExp(`\\s*\\(\\s*(?:(?:${WEEKDAYS})|day\\s*(\\d{1,2}))\\s*\\)\\s*$`, "i");
-
-export interface DaySuffix {
-  /** The title without the suffix, trimmed. */
-  base: string;
-  /** The suffix as written, such as "(Saturday)". */
-  label: string;
-}
-
-/** Splits a trailing day suffix off a title (R1.1), or null if there isn't one. */
-export function splitDaySuffix(title: string | null | undefined): DaySuffix | null {
-  const text = (title ?? "").trim();
-  const match = SUFFIX.exec(text);
-  if (!match) return null;
-  if (match[1] !== undefined && Number(match[1]) < 1) return null;
-  const base = text.slice(0, match.index).trim();
-  return base ? { base, label: match[0].trim() } : null;
-}
+// The suffix parser is browser-safe, so the new-event form can use it (PRD 019).
+export { splitDaySuffix, type DaySuffix } from "../day-suffix";
 
 /** A title as compared: case, runs of whitespace and spaces around dashes ignored (R1.3). */
 export function normalizeTitle(text: string): string {

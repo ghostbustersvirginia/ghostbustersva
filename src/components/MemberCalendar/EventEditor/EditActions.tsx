@@ -1,6 +1,7 @@
 /**
  * Cancel, Save and Save and notify in the dialog header (PRD 018, R3.3,
- * R6.4), and the series choice shown before saving an occurrence (R3.7).
+ * R6.4), or Cancel and Create event for a new one (PRD 019, R2.5), and the
+ * series choice shown before saving an occurrence (R3.7).
  */
 import { useEffect, useId, useRef } from "react";
 import type { EventEditScope } from "../../../lib/member-calendar/types";
@@ -15,6 +16,8 @@ interface ActionsProps {
   recurring: boolean;
   onCancel: () => void;
   onSave: (notify: boolean) => void;
+  /** A new event: "Create event" and no notify (PRD 019, R2.5). */
+  creating?: boolean;
 }
 
 export function EditActions({
@@ -24,8 +27,31 @@ export function EditActions({
   recurring,
   onCancel,
   onSave,
+  creating = false,
 }: ActionsProps) {
   const noOneGoing = goingCount === 0 && !recurring;
+  if (creating) {
+    return (
+      <div className="mc-edit-actions">
+        <button
+          type="button"
+          className="mc-btn mc-btn--small mc-btn--ghost"
+          onClick={onCancel}
+          disabled={saving !== null}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="mc-btn mc-btn--small mc-btn--primary"
+          onClick={() => onSave(false)}
+          disabled={!canSave || saving !== null}
+        >
+          {saving ? "Creating…" : "Create event"}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="mc-edit-actions">
       <button

@@ -56,9 +56,19 @@ Content lives in this repository as plain files. Edit them directly and push to 
 
 ---
 
-## Editing Member Calendar Events (Officers)
+## Adding and Editing Member Calendar Events (Officers)
 
-The member calendar shows events from the GBVA Events Google Calendar, not the files in `src/content/events/`. Officers can change those events from the calendar itself:
+The member calendar shows events from the GBVA Events Google Calendar, not the files in `src/content/events/`. Officers can add and change those events from the calendar itself.
+
+To add an event:
+
+1. Sign in at `/members/calendar` and click **New event** in the toolbar.
+2. Fill in the title, and the chapter, "Gauging interest", date and time, location, description, and image as needed. It starts as tomorrow, 6 to 8 PM.
+3. Click **Create event**. The calendar jumps to the new event and opens it, so you can check it or edit it.
+
+An event over several days becomes one event per day with the same hours, titled with the day, such as "(Saturday)", or "(Day 8)" for events longer than a week. Each later day links to the first. New events don't repeat; make a repeating series in Google Calendar. No email goes out: members see the event on the calendar and in `#events-calendar`, and RSVP as usual.
+
+To edit an event:
 
 1. Sign in at `/members/calendar`, open an event, and click **Edit**.
 2. Change the title, chapter, "Gauging interest", date and time, location, description, or image right where they appear. Cancel or Escape asks before throwing changes away.
@@ -71,7 +81,7 @@ Good to know:
 - If someone else changed the same field while you were editing, the dialog shows their version and keeps your other changes. Check the highlighted field and save again.
 - Title and time changes update the `#events-calendar` lists in Discord, and the event's Discord thread gets its usual change notice.
 - Events created on someone's personal calendar can't be edited here. Edit those in Google Calendar.
-- Who can edit, the image folder, and the rest of the setup are in [docs/GOOGLE_CALENDAR_SETUP.md](docs/GOOGLE_CALENDAR_SETUP.md), step 12.
+- Who can add and edit, the image folder, and the rest of the setup are in [docs/GOOGLE_CALENDAR_SETUP.md](docs/GOOGLE_CALENDAR_SETUP.md), step 12.
 
 ---
 

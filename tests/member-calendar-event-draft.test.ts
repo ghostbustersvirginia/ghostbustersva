@@ -348,6 +348,7 @@ describe("countOwnValues (R4.6) and auditEntry (R4.12)", () => {
     });
     expect(entry).toEqual({
       at: "2027-01-01T00:00:00.000Z",
+      action: "edit",
       editor: "officer@gmail.com",
       eventId: "e1",
       scope: "single",
