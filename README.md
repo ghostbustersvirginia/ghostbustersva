@@ -66,7 +66,7 @@ To add an event:
 2. Fill in the title, and the chapter, "Gauging interest", date and time, location, description, and image as needed. It starts as tomorrow, 6 to 8 PM.
 3. Click **Create event**. The calendar jumps to the new event and opens it, so you can check it or edit it.
 
-An event over several days becomes one event per day with the same hours, titled with the day, such as "(Saturday)", or "(Day 8)" for events longer than a week. Each later day links to the first. New events don't repeat; make a repeating series in Google Calendar. No email goes out: members see the event on the calendar and in `#events-calendar`, and RSVP as usual.
+As you type a location, Google suggests places; pick one to save the venue name and full address, or keep any text, such as "Discord". An event over several days becomes one event per day with the same hours, titled with the day, such as "(Saturday)", or "(Day 8)" for events longer than a week. Each later day links to the first. New events don't repeat; make a repeating series in Google Calendar. No email goes out: members see the event on the calendar and in `#events-calendar`, and RSVP as usual.
 
 To edit an event:
 
