@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { selectPointers, selectThreads } from "../src/lib/db/discord-threads";
+import { createTestDb, type TestDb } from "./helpers/test-db";
 
 /* --- Fakes ---------------------------------------------------------------- */
 
@@ -21,6 +23,7 @@ vi.mock("../src/lib/member-calendar/server/store", () => ({
 const CAL = "cal@group.calendar.google.com";
 const GUILD = "998292963127988284";
 vi.mock("../src/lib/member-calendar/server/env", () => ({
+  readEnv: () => undefined,
   memberEnv: {
     discordEnabled: () => true,
     discordGuildId: () => GUILD,
@@ -144,8 +147,10 @@ function useCalendar(...events: GoogleEvent[]) {
   for (const event of events) calendar.set(event.id, structuredClone(event) as never);
 }
 
-const record = (key: string) => JSON.parse(kv.get(`discord-thread:${key}`) ?? "null");
-const pointer = (id: string) => kv.get(`discord-thread-group:${id}`) ?? null;
+// Records and pointers are read back from Neon; seeds can still go to Redis,
+// which the fallback copies over (PRD 022, R5.6).
+const record = async (key: string) => (await selectThreads(pg.db, [key])).get(key) ?? null;
+const pointer = async (id: string) => (await selectPointers(pg.db, [id])).get(id) ?? null;
 function seedThread(key: string, threadId: string, extra: object = {}) {
   kv.set(
     `discord-thread:${key}`,
@@ -157,6 +162,15 @@ function seedThread(key: string, threadId: string, extra: object = {}) {
     }),
   );
 }
+
+// Thread records, pointers and the board record live in Neon (PRD 022, R5).
+let pg: TestDb;
+beforeEach(async () => {
+  pg = await createTestDb();
+});
+afterEach(async () => {
+  await pg.close();
+});
 
 beforeEach(() => {
   kv.clear();
@@ -344,8 +358,8 @@ describe("ensureThreadFor", () => {
     const found = await ensureThreadFor(sat());
     expect(found?.key).toBe("sat1");
     expect(discord.createPublicThread).toHaveBeenCalledWith("222", "Central - Totally Rad");
-    expect(record("sat1").days).toEqual(["sat1", "sun1"]);
-    expect(pointer("sun1")).toBe("sat1");
+    expect((await record("sat1"))?.days).toEqual(["sat1", "sun1"]);
+    expect(await pointer("sun1")).toBe("sat1");
     const url = `https://discord.com/channels/${GUILD}/500`;
     expect(calendar.get("sat1")?.extendedProperties).toEqual({
       private: { discordThreadUrl: url },
@@ -366,7 +380,7 @@ describe("ensureThreadFor", () => {
     useCalendar(sat(), sun());
     const found = await ensureThreadFor(sun());
     expect(found?.key).toBe("sat1");
-    expect(record("sat1").days).toEqual(["sat1", "sun1"]);
+    expect((await record("sat1"))?.days).toEqual(["sat1", "sun1"]);
     expect(discord.createPublicThread).toHaveBeenCalledTimes(1);
   });
 
@@ -396,8 +410,8 @@ describe("merging", () => {
 
     const found = await ensureThreadFor(calendar.get("sun1") as unknown as GoogleEvent);
     expect(found?.key).toBe("sat1");
-    expect(record("sun1")).toBeNull();
-    expect(pointer("sun1")).toBe("sat1");
+    expect(await record("sun1")).toBeNull();
+    expect(await pointer("sun1")).toBe("sat1");
     expect(discord.addThreadMember.mock.calls.map((c) => c.slice(0, 2))).toEqual([
       ["700", "u1"],
       ["700", "u2"],
@@ -415,7 +429,7 @@ describe("merging", () => {
     seedThread("sun1", "1500000000000000800", { createdAt: 200 });
     const found = await ensureThreadFor(sat());
     expect(found?.key).toBe("sun1");
-    expect(pointer("sat1")).toBe("sun1");
+    expect(await pointer("sat1")).toBe("sun1");
     expect(discord.postMessage).toHaveBeenCalledWith(
       "1500000000000000700",
       mergedNotice("1500000000000000800"),
@@ -427,7 +441,7 @@ describe("merging", () => {
     seedThread("sat1", "700", { createdAt: 100 });
     seedThread("sun1", "700", { createdAt: 200 });
     await ensureThreadFor(sat());
-    expect(pointer("sun1")).toBe("sat1");
+    expect(await pointer("sun1")).toBe("sat1");
     expect(discord.postMessage).not.toHaveBeenCalled();
     expect(discord.archiveThread).not.toHaveBeenCalled();
   });
@@ -441,7 +455,7 @@ describe("sweepDayGroups", () => {
     seedThread("sat1", "700", { createdAt: 100 });
     seedThread("sun1", "800", { createdAt: 200 });
     expect(await sweepDayGroups([sat(), sun()], NOW)).toBe(1);
-    expect(pointer("sun1")).toBe("sat1");
+    expect(await pointer("sun1")).toBe("sat1");
     expect(refresh.requestThreadRefresh).toHaveBeenCalledWith("sat1");
   });
 

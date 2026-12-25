@@ -10,7 +10,9 @@ const state = vi.hoisted(() => ({
   logged: [] as { eventId: string; entry: Record<string, unknown> }[],
   appendTotal: 5 as number | null,
   storedTotal: 3,
-  entries: [{ at: "2026-12-25T18:00:00Z", email: "m@gmail.com" }],
+  entries: [{ id: 7, at: "2026-12-25T18:00:00Z", email: "m@gmail.com" }],
+  nextBefore: null as number | null,
+  readOptions: [] as unknown[],
 }));
 
 vi.mock("../src/lib/member-calendar/server/http", async (importOriginal) => ({
@@ -41,7 +43,10 @@ vi.mock("../src/lib/member-calendar/server/store", () => ({
     return state.appendTotal;
   },
   readPhotoUploadTotal: async () => state.storedTotal,
-  readPhotoUploads: async () => state.entries,
+  readPhotoUploads: async (_eventId: string, options: unknown) => {
+    state.readOptions.push(options);
+    return { entries: state.entries, nextBefore: state.nextBefore };
+  },
 }));
 
 import { POST } from "../src/pages/api/photos/create";
@@ -62,9 +67,9 @@ function post(body: unknown = { eventId: "e1", note: " Group shot ", items: ITEM
   return POST({ request } as Parameters<typeof POST>[0]) as Promise<Response>;
 }
 
-function get(event = "e1") {
+function get(event = "e1", extra: Record<string, string> = {}) {
   const request = new Request(
-    `https://ghostbustersva.com/api/photos/uploads?${new URLSearchParams({ event })}`,
+    `https://ghostbustersva.com/api/photos/uploads?${new URLSearchParams({ event, ...extra })}`,
   );
   return GET({ request } as Parameters<typeof GET>[0]) as Promise<Response>;
 }
@@ -88,6 +93,8 @@ beforeEach(() => {
   state.logged.length = 0;
   state.appendTotal = 5;
   state.storedTotal = 3;
+  state.nextBefore = null;
+  state.readOptions.length = 0;
   vi.stubEnv("GOOGLE_PHOTOS_CLIENT_ID", "id");
   vi.stubEnv("GOOGLE_PHOTOS_CLIENT_SECRET", "secret");
   vi.stubEnv("GOOGLE_PHOTOS_REFRESH_TOKEN", "refresh");
@@ -252,7 +259,25 @@ describe("GET /api/photos/uploads", () => {
       session: { email: "o@gmail.com", name: "Officer", isOrganizer: true },
       setCookie: null,
     };
-    expect(await (await get()).json()).toMatchObject({ total: 3, entries: state.entries });
+    expect(await (await get()).json()).toMatchObject({
+      total: 3,
+      entries: state.entries,
+      nextBefore: null,
+    });
+  });
+
+  it("pages organizers' entries with ?before (PRD 022, R3.3)", async () => {
+    state.check = {
+      ok: true,
+      session: { email: "o@gmail.com", name: "Officer", isOrganizer: true },
+      setCookie: null,
+    };
+    state.nextBefore = 3;
+    expect(await (await get("e1", { before: "7" })).json()).toMatchObject({ nextBefore: 3 });
+    expect(state.readOptions).toEqual([{ before: 7 }]);
+    for (const before of ["0", "-1", "abc", "1.5"]) {
+      expect((await get("e1", { before })).status).toBe(400);
+    }
   });
 
   it("refuses signed-out requests and a missing event", async () => {

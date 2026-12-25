@@ -74,6 +74,8 @@ export default defineConfig({
       // Vercel Marketplace Upstash names (used when UPSTASH_REDIS_REST_* are absent).
       KV_REST_API_URL: envField.string({ context: "server", access: "secret", optional: true }),
       KV_REST_API_TOKEN: envField.string({ context: "server", access: "secret", optional: true }),
+      // Neon Postgres, set by the Vercel Marketplace integration (PRD 022, R1).
+      DATABASE_URL: envField.string({ context: "server", access: "secret", optional: true }),
       PUBLIC_TURNSTILE_SITE_KEY: envField.string({
         context: "client",
         access: "public",

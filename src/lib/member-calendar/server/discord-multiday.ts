@@ -2,8 +2,8 @@
  * One Discord thread per multi-day event (PRD 017, R2, R3, R6).
  *
  * Each day is its own Google event. The first day to get a thread owns it
- * (`discord-thread:{ownerId}`, with every day's ID in `days`); the other days
- * point at it (`discord-thread-group:{eventId}`). Resolving a day lists its
+ * (its `discord_threads` row, with every day's ID in `days`); the other days
+ * point at it (`discord_thread_pointers`, PRD 022 R5). Resolving a day lists its
  * other days, merges any separate threads they already have into one, and
  * writes the pointers. A lock per base title keeps two days from starting two
  * threads. The sync's sweep does the same for groups nobody has touched.
@@ -43,6 +43,7 @@ import {
   personAttendees,
   threadUrlFromEvent,
 } from "./logic";
+import { getDb } from "../../db/client";
 import { getRedis, withLock } from "./store";
 
 /** Groups the sweep repairs per sync run (R6.5). */
@@ -256,7 +257,7 @@ function needsRepair(
 /**
  * Repairs up to `limit` upcoming multi-day groups among the sync's listing
  * whose days have separate threads, or aren't all linked to the one they
- * share, then refreshes their summaries. One Redis read covers every group;
+ * share, then refreshes their summaries. One database read covers every group;
  * groups with no thread yet are left for the first RSVP. Nothing here throws.
  */
 export async function sweepDayGroups(
@@ -264,7 +265,7 @@ export async function sweepDayGroups(
   nowMs = Date.now(),
   limit = SWEEP_GROUPS_PER_RUN,
 ): Promise<number> {
-  if (!memberEnv.discordEnabled() || !getRedis()) return 0;
+  if (!memberEnv.discordEnabled() || !getRedis() || !getDb()) return 0;
   try {
     const groups = groupDays(events.filter((event) => eventEndMs(event) > nowMs)).filter(
       (group) => group.length > 1,

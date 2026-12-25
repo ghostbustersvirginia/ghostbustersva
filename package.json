@@ -21,7 +21,11 @@
     "oidc:refresh": "sh scripts/refresh-oidc-token.sh",
     "probe:event-edit": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/event-edit-probe.ts",
     "probe:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-probe.ts",
-    "setup:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-setup.ts"
+    "setup:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-setup.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/db-migrate.mjs",
+    "db:studio": "node --env-file-if-exists=.env.local node_modules/drizzle-kit/bin.cjs studio",
+    "backfill:neon": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/backfill-neon.ts"
   },
   "dependencies": {
     "@astrojs/markdoc": "^2.1.5",
@@ -30,6 +34,7 @@
     "@astrojs/vercel": "^11.0.22",
     "@fullcalendar/react": "^7.1.5",
     "@ghostbustersva/readyled": "^0.1.6",
+    "@neondatabase/serverless": "^1.2.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@upstash/ratelimit": "^2.2.4",
@@ -38,6 +43,7 @@
     "@vercel/functions": "^3.12.0",
     "@vercel/oidc": "^4.0.9",
     "astro": "^7.4.13",
+    "drizzle-orm": "^0.45.4",
     "google-auth-library": "^11.3.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -48,9 +54,11 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@electric-sql/pglite": "^0.6.4",
     "@types/google.maps": "^3.67.0",
     "@types/sanitize-html": "^2.16.2",
     "@typescript-eslint/parser": "^8.74.0",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^1.7.0",
     "prettier": "^3.10.1",
