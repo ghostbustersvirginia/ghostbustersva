@@ -1,6 +1,6 @@
 # PRD 022: Move Lasting Records from Redis to Neon
 
-**Status:** in-progress (phase 1 code done; production backfill pending)
+**Status:** in-progress (phases 1–2 code done; production backfills pending)
 **Author:** Jonathan Cook
 **Date:** 2026-12-25
 
@@ -169,14 +169,31 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
 
 1. **`discord_links`**: `member_email` (primary key), `discord_id` (unique), `username`,
    `linked_at`. The unique constraint replaces the reverse key (`discord-user:*`) and the
-   `MULTI` that kept the two in step. Linking an account that another member already
-   linked fails with the same error as today (PRD 010, R1.4).
+   `MULTI` that kept the two in step. As today (PRD 010, R1.4), linking a Discord account
+   that another member already linked **replaces** their link: their row is deleted, then
+   the member's row is upserted. Those are two statements. If the second fails, the
+   other member stays unlinked, which is where they'd end up anyway.
 2. **`member_series`**: primary key `(member_email, series_key)`, plus `added_at`.
    `addMemberSeries` is an insert that does nothing on conflict, and `removeMemberSeries`
    deletes the row.
 3. Unlinking deletes the member's `discord_links` row. Their `member_series` rows stay,
    as they do in Redis today.
 4. Emails are stored normalized (`normalizeEmail`), the same way the Redis keys are.
+5. The OAuth state (`discord-oauth-state:*`, 10 minutes) stays in Redis. Linking
+   therefore needs the Discord variables, Redis **and** the database.
+   `discordLinkingEnabled()` checks all three, and without them the routes report
+   "unavailable", as before.
+6. Until the cutover deletes the Redis keys (R6.4), a backfill rerun could copy back a
+   link or series that was removed in Neon. So, best effort:
+   - unlinking deletes the member's `discord-link:` and `discord-user:` keys;
+   - linking an account taken from another member deletes that member's old Redis link;
+   - `removeMemberSeries` removes the series from the Redis set.
+
+   Remove this clean-up (`forgetInRedis` in `discord-store.ts`) once the keys are gone.
+
+7. The backfill never overwrites Neon. A member who already has a link there keeps it,
+   and a Discord account someone else has linked since stays theirs. Both count as
+   "already there".
 
 ### R5. Discord message records (phase 3)
 
@@ -261,5 +278,9 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
     skipped. A second run inserted nothing.
   - The late-changes CSV was byte-for-byte the same from Redis and from Neon.
   - Photo entries and totals matched.
+- Phase 2 check on `dev-cookie` (2026-12-25):
+  - The `discord-links` backfill copied 6 links and 98 series subscriptions (26
+    members), with nothing skipped. A second run inserted nothing.
+  - Every link, series set and reverse key matched Redis.
 - PGlite is real Postgres compiled to WASM, so constraint and conflict behaviour in
   tests matches Neon.

@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backfill, deleteCopiedKeys, type BackfillRedis } from "../src/lib/db/backfill";
+import { findDiscordLink, listMemberSeries, upsertDiscordLink } from "../src/lib/db/discord-links";
 import { readLateChanges, readPhotoUploads, readPhotoUploadTotal } from "../src/lib/db/logs";
 import { eventEdits } from "../src/lib/db/schema";
 import { createTestDb, type TestDb } from "./helpers/test-db";
 
-/** Just enough of Upstash: lists, glob SCAN in two pages, DEL. */
-function fakeRedis(lists: Record<string, unknown[]>): BackfillRedis & { keys: () => string[] } {
-  const store = new Map(Object.entries(lists));
+/**
+ * Just enough of Upstash: lists (arrays), sets (Set), strings (anything else),
+ * glob SCAN in two pages, DEL.
+ */
+function fakeRedis(values: Record<string, unknown>): BackfillRedis & { keys: () => string[] } {
+  const store = new Map<string, unknown>(Object.entries(values));
   return {
     keys: () => [...store.keys()].sort(),
     async scan(cursor, { match }) {
@@ -21,6 +25,12 @@ function fakeRedis(lists: Record<string, unknown[]>): BackfillRedis & { keys: ()
     },
     async lrange<T>(key: string) {
       return (store.get(key) ?? []) as T[];
+    },
+    async get<T>(key: string) {
+      return (store.get(key) ?? null) as T | null;
+    },
+    async smembers(key: string) {
+      return [...((store.get(key) as Set<unknown>) ?? [])];
     },
     async del(...keys: string[]) {
       let n = 0;
@@ -130,5 +140,87 @@ describe("backfill logs (PRD 022, R6)", () => {
     ]);
     expect(await deleteCopiedKeys(redis, copiedKeys)).toBe(4);
     expect(redis.keys()).toEqual(["discord-link:pat@gmail.com", "rsvp-late-changes:2026"]);
+  });
+});
+
+describe("backfill discord-links (PRD 022, R4, R6)", () => {
+  const link = (id: string, linkedAt = 1_700_000_000_000) => ({
+    id,
+    username: `u-${id}`,
+    linkedAt,
+  });
+
+  function linked() {
+    return fakeRedis({
+      // Upstash parses JSON values; older writes may come back as strings.
+      "discord-link:a@gmail.com": link("d-a"),
+      "discord-user:d-a": "a@gmail.com",
+      "discord-link:b@gmail.com": JSON.stringify(link("d-b")),
+      "discord-user:d-b": "b@gmail.com",
+      "member-series:a@gmail.com": new Set(["series1", "evt2"]),
+      "member-series:c@gmail.com": new Set(["series1"]),
+      "event-edits": [],
+    });
+  }
+
+  it("copies links and series, and a second run inserts nothing", async () => {
+    const redis = linked();
+    const first = await backfill("discord-links", redis, testDb.db, { apply: true });
+    expect(first.tables.map((t) => [t.table, t.read, t.inserted, t.alreadyThere])).toEqual([
+      ["discord_links", 2, 2, 0],
+      ["member_series", 3, 3, 0],
+    ]);
+    expect(await findDiscordLink(testDb.db, "a@gmail.com")).toEqual(link("d-a"));
+    expect((await listMemberSeries(testDb.db, "a@gmail.com")).sort()).toEqual(["evt2", "series1"]);
+
+    const second = await backfill("discord-links", redis, testDb.db, { apply: true });
+    expect(second.tables.map((t) => [t.inserted, t.alreadyThere])).toEqual([
+      [0, 2],
+      [0, 3],
+    ]);
+  });
+
+  it("never overwrites newer links made in Neon after the switch", async () => {
+    // Since the switch, a@ re-linked another account and c@ took b@'s.
+    await upsertDiscordLink(testDb.db, "a@gmail.com", link("d-new", 1_800_000_000_000));
+    await upsertDiscordLink(testDb.db, "c@gmail.com", link("d-b", 1_800_000_000_000));
+
+    const report = await backfill("discord-links", linked(), testDb.db, { apply: true });
+    expect(report.tables[0]).toMatchObject({ inserted: 0, alreadyThere: 2, skipped: [] });
+    expect((await findDiscordLink(testDb.db, "a@gmail.com"))?.id).toBe("d-new");
+    expect(await findDiscordLink(testDb.db, "b@gmail.com")).toBeNull();
+    expect((await findDiscordLink(testDb.db, "c@gmail.com"))?.id).toBe("d-b");
+  });
+
+  it("deletes the reverse keys only when every link is copied", async () => {
+    const redis = linked();
+    const { copiedKeys } = await backfill("discord-links", redis, testDb.db, { apply: true });
+    expect(copiedKeys.sort()).toEqual([
+      "discord-link:a@gmail.com",
+      "discord-link:b@gmail.com",
+      "discord-user:d-a",
+      "discord-user:d-b",
+      "member-series:a@gmail.com",
+      "member-series:c@gmail.com",
+    ]);
+
+    const broken = fakeRedis({
+      "discord-link:a@gmail.com": { username: "no id" },
+      "discord-user:d-a": "a@gmail.com",
+    });
+    const report = await backfill("discord-links", broken, testDb.db, { apply: true });
+    expect(report.tables[0]?.skipped).toEqual([
+      { key: "discord-link:a@gmail.com", reason: "missing id or username" },
+    ]);
+    expect(report.copiedKeys).toEqual([]);
+  });
+
+  it("writes nothing on a dry run", async () => {
+    const report = await backfill("discord-links", linked(), testDb.db, { apply: false });
+    expect(report.tables.map((t) => [t.read, t.inserted])).toEqual([
+      [2, 0],
+      [3, 0],
+    ]);
+    expect(await findDiscordLink(testDb.db, "a@gmail.com")).toBeNull();
   });
 });

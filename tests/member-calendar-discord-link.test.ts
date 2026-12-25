@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDbForTests } from "../src/lib/db/client";
+import { discordLinks, memberSeries } from "../src/lib/db/schema";
+import { createTestDb, type TestDb } from "./helpers/test-db";
 
-/* --- In-memory Redis with the calls the Discord store uses ---------------- */
+/* --- In-memory Redis for OAuth state and Discord threads ------------------ */
+// Links and series live in Neon (PRD 022, R4): each test gets a PGlite database.
 
 const db = vi.hoisted(() => new Map<string, string>());
 const sets = vi.hoisted(() => new Map<string, Set<string>>());
@@ -13,6 +17,8 @@ const fakeRedis = vi.hoisted(() => {
       db.set(key, value);
       return "OK";
     },
+    del: async (...keys: string[]) => keys.filter((k) => db.delete(k)).length,
+    srem: async (key: string, member: string) => Number(sets.get(key)?.delete(member) ?? false),
     getdel: async (key: string) => {
       const value = db.get(key) ?? null;
       db.delete(key);
@@ -53,6 +59,7 @@ vi.mock("../src/lib/member-calendar/server/env", () => {
   class ConfigError extends Error {}
   return {
     ConfigError,
+    readEnv: () => undefined,
     memberEnv: {
       discordEnabled: () => enabled.value,
       discordClientId: () => "client-1",
@@ -76,6 +83,7 @@ vi.mock("../src/lib/rate-limit", () => ({
 import {
   consumeOAuthState,
   createOAuthState,
+  addMemberSeries,
   deleteDiscordLink,
   discordLinkState,
   getDiscordLink,
@@ -121,7 +129,13 @@ function discordOk() {
   });
 }
 
-beforeEach(() => {
+let pg: TestDb;
+afterEach(async () => {
+  await pg.close();
+});
+
+beforeEach(async () => {
+  pg = await createTestDb();
   db.clear();
   sets.clear();
   pending.length = 0;
@@ -155,21 +169,55 @@ describe("discord store", () => {
   it("re-linking a different account frees the old Discord ID", async () => {
     await saveDiscordLink("a@gmail.com", { id: "d-1", username: "egon" });
     await saveDiscordLink("a@gmail.com", { id: "d-2", username: "ray" });
-    expect(db.has("discord-user:d-1")).toBe(false);
-    expect(db.get("discord-user:d-2")).toBe("a@gmail.com");
+    await saveDiscordLink("b@gmail.com", { id: "d-1", username: "egon" });
+    expect((await getDiscordLink("a@gmail.com"))?.id).toBe("d-2");
+    expect((await getDiscordLink("b@gmail.com"))?.id).toBe("d-1");
+    expect(await pg.db.select().from(discordLinks)).toHaveLength(2);
   });
 
-  it("unlink removes both records", async () => {
+  it("stores the email normalized and the link time (PRD 022, R4.4)", async () => {
+    await saveDiscordLink(" A@Gmail.com", { id: "d-1", username: "egon" }, 1_700_000_000_000);
+    expect(await getDiscordLink("a@gmail.com")).toEqual({
+      id: "d-1",
+      username: "egon",
+      linkedAt: 1_700_000_000_000,
+    });
+  });
+
+  it("unlink removes the link and keeps the member's series (PRD 022, R4.3)", async () => {
+    await saveDiscordLink("a@gmail.com", { id: "d-1", username: "egon" });
+    await addMemberSeries("a@gmail.com", "series1");
+    await deleteDiscordLink("a@gmail.com");
+    expect(await getDiscordLink("a@gmail.com")).toBeNull();
+    expect(await pg.db.select().from(discordLinks)).toEqual([]);
+    expect(await pg.db.select().from(memberSeries)).toHaveLength(1);
+  });
+
+  it("clears old Redis copies on unlink and re-link, so the backfill can't restore them", async () => {
+    db.set("discord-link:a@gmail.com", JSON.stringify({ id: "d-1", username: "egon" }));
+    db.set("discord-user:d-1", "a@gmail.com");
+    db.set("discord-link:b@gmail.com", JSON.stringify({ id: "d-2", username: "ray" }));
+    db.set("discord-user:d-2", "b@gmail.com");
+
     await saveDiscordLink("a@gmail.com", { id: "d-1", username: "egon" });
     await deleteDiscordLink("a@gmail.com");
-    expect(db.size).toBe(0);
+    expect(db.has("discord-link:a@gmail.com")).toBe(false);
+    expect(db.has("discord-user:d-1")).toBe(false);
+
+    // c@ takes b@'s Discord account.
+    await saveDiscordLink("c@gmail.com", { id: "d-2", username: "ray" });
+    expect(db.has("discord-link:b@gmail.com")).toBe(false);
+    expect(db.has("discord-user:d-2")).toBe(false);
   });
 
-  it("link state is disabled without the env vars or Redis", async () => {
+  it("link state is disabled without the env vars, Redis or the database", async () => {
     enabled.value = false;
     expect(await discordLinkState("a@gmail.com")).toEqual({ enabled: false, username: null });
     enabled.value = true;
     redisOn.value = false;
+    expect(await discordLinkState("a@gmail.com")).toEqual({ enabled: false, username: null });
+    redisOn.value = true;
+    setDbForTests(null);
     expect(await discordLinkState("a@gmail.com")).toEqual({ enabled: false, username: null });
   });
 });
@@ -225,7 +273,8 @@ describe("GET /api/auth/discord/callback", () => {
 
   it("backfills threads for series the member already RSVP'd to (R4.3)", async () => {
     discordOk();
-    sets.set("member-series:me@gmail.com", new Set(["series1", "no-thread"]));
+    await addMemberSeries("me@gmail.com", "series1");
+    await addMemberSeries("me@gmail.com", "no-thread");
     db.set("discord-thread:series1", JSON.stringify({ threadId: "t-1", url: "u", createdAt: 1 }));
     const state = await createOAuthState("me@gmail.com");
     const res = await call(callback, callbackRequest({ state, code: "c-1" }, state));
@@ -240,7 +289,7 @@ describe("GET /api/auth/discord/callback", () => {
     discordOk();
     const state = await createOAuthState("me@gmail.com");
     await call(callback, callbackRequest({ state, code: "c-1" }, state));
-    db.delete("discord-link:me@gmail.com");
+    await deleteDiscordLink("me@gmail.com");
     const res = await call(callback, callbackRequest({ state, code: "c-1" }, state));
     expect(statusOf(res)).toBe("expired");
     expect(await getDiscordLink("me@gmail.com")).toBeNull();

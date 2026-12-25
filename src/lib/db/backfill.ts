@@ -10,6 +10,7 @@ import type { PhotoUploadLogEntry } from "../member-calendar/photos";
 import type { EventEditAuditEntry } from "../member-calendar/server/event-edit";
 import type { LateChangeRecord } from "../member-calendar/server/records";
 import type { Db } from "./client";
+import { insertDiscordLinkIfAbsent, insertMemberSeries } from "./discord-links";
 import { insertEventEdits, insertLateChanges, insertPhotoUpload } from "./logs";
 
 /** The few Redis calls the backfill needs; @upstash/redis's client fits. */
@@ -19,11 +20,13 @@ export interface BackfillRedis {
     options: { match: string; count?: number },
   ): Promise<[string | number, string[]]>;
   lrange<T = unknown>(key: string, start: number, stop: number): Promise<T[]>;
+  get<T = unknown>(key: string): Promise<T | null>;
+  smembers(key: string): Promise<unknown[]>;
   del(...keys: string[]): Promise<number>;
 }
 
-export type BackfillGroup = "logs";
-export const BACKFILL_GROUPS: BackfillGroup[] = ["logs"];
+export type BackfillGroup = "logs" | "discord-links";
+export const BACKFILL_GROUPS: BackfillGroup[] = ["logs", "discord-links"];
 
 export interface TableReport {
   table: string;
@@ -200,6 +203,96 @@ async function backfillLogs(redis: BackfillRedis, db: Db, apply: boolean): Promi
   return { tables, copiedKeys };
 }
 
+/* --- Discord links and series (R4) ---------------------------------------- */
+
+const LINK_PREFIX = "discord-link:";
+const USER_PREFIX = "discord-user:";
+const SERIES_PREFIX = "member-series:";
+
+function linkProblem(v: unknown): string | null {
+  if (!isObject(v)) return "not a JSON object";
+  if (!isString(v.id) || !isString(v.username)) return "missing id or username";
+  return null;
+}
+
+/**
+ * Links: a member who already has a link in Neon keeps it, and a Discord account
+ * another member has linked since stays theirs. Both count as already there.
+ * The reverse keys (discord-user:*) hold nothing Neon needs; they're deleted
+ * with the links once every link is copied.
+ */
+async function backfillDiscordLinks(
+  redis: BackfillRedis,
+  db: Db,
+  apply: boolean,
+): Promise<BackfillReport> {
+  const linkKeys = await scanKeys(redis, `${LINK_PREFIX}*`);
+  const links: Checked<{ id: string; username: string; linkedAt?: unknown }>[] = [];
+  for (const key of linkKeys) {
+    const value = parse(await redis.get(key));
+    const reason = linkProblem(value);
+    links.push(
+      reason
+        ? { key, good: [], skipped: [{ key, reason }] }
+        : {
+            key,
+            good: [value as { id: string; username: string; linkedAt?: unknown }],
+            skipped: [],
+          },
+    );
+  }
+  const seriesKeys = await scanKeys(redis, `${SERIES_PREFIX}*`);
+  const series: Checked<string>[] = [];
+  for (const key of seriesKeys) {
+    const members = await redis.smembers(key);
+    series.push({
+      key,
+      good: members.filter(isString),
+      skipped: members.filter((m) => !isString(m)).map(() => ({ key, reason: "not a string" })),
+    });
+  }
+
+  let linkInserted = 0;
+  let seriesInserted = 0;
+  if (apply) {
+    for (const list of links) {
+      for (const link of list.good) {
+        const outcome = await insertDiscordLinkIfAbsent(db, list.key.slice(LINK_PREFIX.length), {
+          id: link.id,
+          username: link.username,
+          linkedAt: typeof link.linkedAt === "number" ? link.linkedAt : 0,
+        });
+        if (outcome === "inserted") linkInserted++;
+      }
+    }
+    for (const list of series) {
+      seriesInserted += await insertMemberSeries(
+        db,
+        list.key.slice(SERIES_PREFIX.length),
+        list.good,
+      );
+    }
+  }
+
+  const tables = [
+    tableReport("discord_links", links, linkInserted),
+    tableReport("member_series", series, seriesInserted),
+  ];
+  if (!apply) {
+    for (const table of tables) table.alreadyThere = 0;
+    return { tables, copiedKeys: [] };
+  }
+
+  const complete = (list: Checked<unknown>) => list.skipped.length === 0;
+  const allLinksCopied = links.every(complete);
+  const copiedKeys = [
+    ...links.filter(complete).map((list) => list.key),
+    ...(allLinksCopied ? await scanKeys(redis, `${USER_PREFIX}*`) : []),
+    ...series.filter(complete).map((list) => list.key),
+  ];
+  return { tables, copiedKeys };
+}
+
 export async function backfill(
   group: BackfillGroup,
   redis: BackfillRedis,
@@ -209,6 +302,8 @@ export async function backfill(
   switch (group) {
     case "logs":
       return backfillLogs(redis, db, apply);
+    case "discord-links":
+      return backfillDiscordLinks(redis, db, apply);
   }
 }
 

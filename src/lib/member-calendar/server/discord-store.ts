@@ -1,29 +1,46 @@
 /**
- * Redis records for the Discord integration (PRD 010, Architecture → Redis keys).
+ * Records for the Discord integration (PRD 010).
  *
- * Unlike the PRD 008 store, linking needs Redis: without it these calls throw
- * DiscordStoreUnavailableError, and the routes report that linking is unavailable.
+ * - OAuth state is short-lived and stays in Redis.
+ * - Links and series subscriptions live in Neon (PRD 022, R4).
+ *
+ * Linking needs both: without either, the write calls throw
+ * DiscordStoreUnavailableError and the routes report that linking is
+ * unavailable. Reads log failures and return nothing, as they did with Redis.
  */
 import { randomBytes } from "node:crypto";
+import { getDb, warnDb, type Db } from "../../db/client";
+import {
+  deleteMemberSeries,
+  findDiscordLink,
+  insertMemberSeries,
+  listMemberSeries,
+  normEmail as norm,
+  removeDiscordLink,
+  upsertDiscordLink,
+} from "../../db/discord-links";
 import type { DiscordLinkState } from "../types";
 import { memberEnv } from "./env";
 import { getRedis } from "./store";
 
-const DAY = 24 * 60 * 60;
 /** OAuth state lifetime (R6.2). */
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
-/** Links are refreshed whenever the member re-links; drop ones untouched for ~2 years. */
-const LINK_TTL_SECONDS = 730 * DAY;
 
 export class DiscordStoreUnavailableError extends Error {
   constructor() {
-    super("Redis is not configured");
+    super("Discord linking needs Redis and the database");
     this.name = "DiscordStoreUnavailableError";
   }
 }
 
 function redis() {
   const client = getRedis();
+  if (!client) throw new DiscordStoreUnavailableError();
+  return client;
+}
+
+function db(): Db {
+  const client = getDb();
   if (!client) throw new DiscordStoreUnavailableError();
   return client;
 }
@@ -35,26 +52,22 @@ export interface DiscordLink {
   linkedAt: number;
 }
 
-/** Same normalization as RSVPs (logic.normalizeEmail), so keys match across features. */
-const norm = (email: string) => email.trim().toLowerCase();
-const linkKey = (email: string) => `discord-link:${norm(email)}`;
-/** Reverse index so one Discord account maps to one member email (R1.4). */
-const userKey = (discordId: string) => `discord-user:${discordId}`;
 const stateKey = (state: string) => `discord-oauth-state:${state}`;
 
-function parseLink(value: unknown): DiscordLink | null {
-  const data = typeof value === "string" ? safeJson(value) : value;
-  if (!data || typeof data !== "object") return null;
-  const { id, username, linkedAt } = data as Record<string, unknown>;
-  if (typeof id !== "string" || typeof username !== "string") return null;
-  return { id, username, linkedAt: typeof linkedAt === "number" ? linkedAt : 0 };
-}
-
-function safeJson(value: string): unknown {
+/**
+ * Until the Redis keys are deleted after the cutover (PRD 022, R6.4), a rerun of
+ * the backfill would copy an old Redis link or series back into Neon. Removals
+ * therefore clear the Redis copy too. Best effort; drop this once the keys are gone.
+ */
+async function forgetInRedis(
+  remove: (client: NonNullable<ReturnType<typeof getRedis>>) => Promise<unknown>,
+) {
+  const client = getRedis();
+  if (!client) return;
   try {
-    return JSON.parse(value);
-  } catch {
-    return null;
+    await remove(client);
+  } catch (error) {
+    console.error("[discord] clearing the old Redis copy failed:", error);
   }
 }
 
@@ -76,12 +89,12 @@ export async function consumeOAuthState(state: string): Promise<string | null> {
 /* --- Links (R1.4, R1.5) ------------------------------------------------- */
 
 export async function getDiscordLink(email: string): Promise<DiscordLink | null> {
-  const client = getRedis();
+  const client = getDb();
   if (!client) return null;
   try {
-    return parseLink(await client.get(linkKey(email)));
+    return await findDiscordLink(client, email);
   } catch (error) {
-    console.error("[discord] Redis getDiscordLink failed:", error);
+    warnDb("getDiscordLink", error);
     return null;
   }
 }
@@ -96,45 +109,37 @@ export async function saveDiscordLink(
   identity: { id: string; username: string },
   now = Date.now(),
 ): Promise<DiscordLink> {
-  const client = redis();
   const link: DiscordLink = { id: identity.id, username: identity.username, linkedAt: now };
-
-  const [previousOwner, previousLink] = await Promise.all([
-    client.get<string>(userKey(identity.id)),
-    client.get(linkKey(email)).then(parseLink),
-  ]);
-
-  const tx = client.multi();
-  if (typeof previousOwner === "string" && previousOwner && previousOwner !== norm(email)) {
-    tx.del(linkKey(previousOwner));
-  }
-  if (previousLink && previousLink.id !== identity.id) {
-    tx.del(userKey(previousLink.id));
-  }
-  tx.set(linkKey(email), JSON.stringify(link), { ex: LINK_TTL_SECONDS });
-  tx.set(userKey(identity.id), norm(email), { ex: LINK_TTL_SECONDS });
-  await tx.exec();
+  await upsertDiscordLink(db(), email, link);
+  // A Discord account taken from another member: clear their old Redis link too.
+  await forgetInRedis(async (client) => {
+    const owner = await client.get<string>(`discord-user:${identity.id}`);
+    if (typeof owner === "string" && owner && owner !== norm(email)) {
+      await client.del(`discord-link:${owner}`, `discord-user:${identity.id}`);
+    }
+  });
   return link;
 }
 
 export async function deleteDiscordLink(email: string): Promise<void> {
-  const client = redis();
-  const link = parseLink(await client.get(linkKey(email)));
-  const tx = client.multi();
-  tx.del(linkKey(email));
-  if (link) {
-    // Only drop the reverse entry if it still points at this member.
-    const owner = await client.get<string>(userKey(link.id));
-    if (owner === norm(email)) tx.del(userKey(link.id));
-  }
-  await tx.exec();
+  await removeDiscordLink(db(), email);
+  await forgetInRedis(async (client) => {
+    const old = await client.get<{ id?: unknown } | string>(`discord-link:${norm(email)}`);
+    const parsed = typeof old === "string" ? (JSON.parse(old) as { id?: unknown }) : old;
+    const keys = [`discord-link:${norm(email)}`];
+    if (typeof parsed?.id === "string") {
+      const owner = await client.get<string>(`discord-user:${parsed.id}`);
+      if (owner === norm(email)) keys.push(`discord-user:${parsed.id}`);
+    }
+    await client.del(...keys);
+  });
 }
 
 /* --- Session view (R1.1) ------------------------------------------------ */
 
-/** Linking needs both the Discord env vars and Redis (the PRD 010 feature switch). */
+/** Linking needs the Discord env vars, Redis and the database (the PRD 010 feature switch). */
 export function discordLinkingEnabled(): boolean {
-  return memberEnv.discordEnabled() && getRedis() !== null;
+  return memberEnv.discordEnabled() && getRedis() !== null && getDb() !== null;
 }
 
 export async function discordLinkState(email: string): Promise<DiscordLinkState> {
@@ -145,42 +150,36 @@ export async function discordLinkState(email: string): Promise<DiscordLinkState>
 
 /* --- Series a member RSVP'd Yes/Maybe to (R4.1–R4.3) -------------------- */
 
-const seriesSetKey = (email: string) => `member-series:${norm(email)}`;
-
-/** Refreshed on every Yes/Maybe RSVP, so only long-idle members expire. */
-const SERIES_TTL_SECONDS = 730 * DAY;
-
-/** Best effort: a Redis failure is logged and never blocks the RSVP's other Discord work. */
+/** Best effort: a failure is logged and never blocks the RSVP's other Discord work. */
 export async function addMemberSeries(email: string, seriesKey: string): Promise<void> {
-  const client = getRedis();
+  const client = getDb();
   if (!client) return;
   try {
-    const key = seriesSetKey(email);
-    await client.sadd(key, seriesKey);
-    await client.expire(key, SERIES_TTL_SECONDS);
+    await insertMemberSeries(client, email, [seriesKey]);
   } catch (error) {
-    console.error(`[discord] Redis addMemberSeries failed for ${seriesKey}:`, error);
+    warnDb(`addMemberSeries for ${seriesKey}`, error);
   }
 }
 
 export async function removeMemberSeries(email: string, seriesKey: string): Promise<void> {
-  const client = getRedis();
+  const client = getDb();
   if (!client) return;
   try {
-    await client.srem(seriesSetKey(email), seriesKey);
+    await deleteMemberSeries(client, email, seriesKey);
   } catch (error) {
-    console.error(`[discord] Redis removeMemberSeries failed for ${seriesKey}:`, error);
+    warnDb(`removeMemberSeries for ${seriesKey}`, error);
+    return;
   }
+  await forgetInRedis((redisClient) => redisClient.srem(`member-series:${norm(email)}`, seriesKey));
 }
 
 export async function getMemberSeries(email: string): Promise<string[]> {
-  const client = getRedis();
+  const client = getDb();
   if (!client) return [];
   try {
-    const members = await client.smembers(seriesSetKey(email));
-    return members.filter((m): m is string => typeof m === "string" && m.length > 0);
+    return await listMemberSeries(client, email);
   } catch (error) {
-    console.error("[discord] Redis getMemberSeries failed:", error);
+    warnDb("getMemberSeries", error);
     return [];
   }
 }

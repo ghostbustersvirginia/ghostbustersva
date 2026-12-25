@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb, type TestDb } from "./helpers/test-db";
 
 /* --- In-memory Redis ------------------------------------------------------ */
 
@@ -35,6 +36,7 @@ vi.mock("../src/lib/member-calendar/server/store", () => ({ getRedis: () => fake
 
 const enabled = vi.hoisted(() => ({ value: true }));
 vi.mock("../src/lib/member-calendar/server/env", () => ({
+  readEnv: () => undefined,
   memberEnv: {
     discordEnabled: () => enabled.value,
     discordClientId: () => "999",
@@ -124,7 +126,11 @@ import {
   backfillMemberThreads,
   removeMemberFromThread,
 } from "../src/lib/member-calendar/server/discord-members";
-import { getMemberSeries, saveDiscordLink } from "../src/lib/member-calendar/server/discord-store";
+import {
+  addMemberSeries,
+  getMemberSeries,
+  saveDiscordLink,
+} from "../src/lib/member-calendar/server/discord-store";
 import { threadUrlFromEvent } from "../src/lib/member-calendar/server/logic";
 
 const oneOff: GoogleEvent = {
@@ -141,6 +147,15 @@ const instance: GoogleEvent = {
   start: { dateTime: "2026-11-01T10:00:00-04:00" },
   end: { dateTime: "2026-11-01T11:00:00-04:00" },
 };
+
+// Discord links and series live in Neon (PRD 022, R4); threads are still in Redis.
+let pg: TestDb;
+beforeEach(async () => {
+  pg = await createTestDb();
+});
+afterEach(async () => {
+  await pg.close();
+});
 
 beforeEach(() => {
   db.clear();
@@ -506,7 +521,7 @@ describe("backfillMemberThreads (R4.3)", () => {
     await runDiscordAfterRsvp({ event: oneOff, choice: "accepted", email });
     await runDiscordAfterRsvp({ event: instance, choice: "tentative", email });
     // Tracked, but no thread yet: skipped.
-    await fakeRedis.sadd("member-series:me@gmail.com", "no-thread");
+    await addMemberSeries("me@gmail.com", "no-thread");
 
     expect(await backfillMemberThreads(email, "d-1")).toBe(2);
     expect(discord.addThreadMember.mock.calls.map(([t]) => t).sort()).toEqual(["t-a", "t-b"]);
@@ -750,7 +765,7 @@ describe("leaveSeriesThread (PRD 014, R4.1, R6.2)", () => {
 
   beforeEach(async () => {
     await saveDiscordLink(email, { id: "d-1", username: "egon" });
-    sets.set(`member-series:${email}`, new Set(["evt1"]));
+    await addMemberSeries(email, "evt1");
     db.set("discord-thread:evt1", JSON.stringify(thread));
     google.getCalendarEvent.mockResolvedValue({ id: "evt1", attendees: [] });
   });

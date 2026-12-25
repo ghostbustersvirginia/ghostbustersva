@@ -12,6 +12,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -102,4 +103,29 @@ export const photoUploadItems = pgTable(
     caption: text("caption"),
   },
   (t) => [index("photo_upload_items_upload_idx").on(t.uploadId, t.position)],
+);
+
+/* --- Phase 2: Discord links and series (R4) ------------------------------- */
+
+/**
+ * A member's linked Discord account (PRD 010, R1). The unique discord_id keeps
+ * one Discord account to one member; linking it to a second member replaces the
+ * first link (R1.4). Links last until unlinked.
+ */
+export const discordLinks = pgTable("discord_links", {
+  memberEmail: text("member_email").primaryKey(),
+  discordId: text("discord_id").notNull().unique("discord_links_discord_id_key"),
+  username: text("username").notNull(),
+  linkedAt: at("linked_at").notNull(),
+});
+
+/** Series a member RSVP'd Yes or Maybe to (PRD 010, R4.1–R4.3), by series key. */
+export const memberSeries = pgTable(
+  "member_series",
+  {
+    memberEmail: text("member_email").notNull(),
+    seriesKey: text("series_key").notNull(),
+    addedAt: at("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "member_series_pkey", columns: [t.memberEmail, t.seriesKey] })],
 );

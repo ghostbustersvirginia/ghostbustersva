@@ -99,8 +99,12 @@ and applies the same migrations.
 
 ## Copying Redis records (backfill)
 
-Each phase moves a group of records out of Redis (PRD 022, R6). Only `logs` exists so
-far.
+Each phase moves a group of records out of Redis (PRD 022, R6):
+
+- `logs`: event edits, late RSVP changes and photo uploads (phase 1).
+- `discord-links`: Discord account links and series subscriptions (phase 2).
+
+The examples use `logs`; any group works the same way.
 
 ```sh
 npm run backfill:neon -- --group logs                  # dry run: reads and checks only
