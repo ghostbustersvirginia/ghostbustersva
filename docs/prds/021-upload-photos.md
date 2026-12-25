@@ -54,12 +54,14 @@ data goes from the member's browser straight to Google, not through the GBVA ser
 
 ### Phase 0: probe (blocks the rest)
 
-`npm run probe:photos` (`scripts/photos-probe.ts`) plus a throwaway local HTML page.
-Record the answers in this PRD under **Probe results**.
+`npm run probe:photos` (`scripts/photos-probe.ts`), after `npm run setup:photos` (R5).
+Record the answers in this PRD under **Probe results**. The probe checks CORS the way a
+browser does, without one: it sends the preflight, then uploads with an `Origin` header
+and checks that the response allows that origin.
 
 1. With the refresh token from R5, mint an appendonly access token and upload one JPEG
-   from a page on `http://localhost:4321` with `fetch` to `/v1/uploads`. **Does Google
-   answer the preflight and return an upload token?**
+   as `http://localhost:4321` and as the production site. **Does Google answer the
+   preflight and return an upload token the page can read?**
 2. Call `batchCreate` from the server with that token, the album ID and a description.
    **Does the photo show up in the album with the description?**
 3. Try the same with a Workspace service account (direct, then delegated). **Expected:
@@ -255,4 +257,10 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
 
 ## Probe results
 
-_Not run yet._
+`npm run probe:photos` prints a table for this section. Until the Photos OAuth client and
+refresh token exist, only the unauthenticated part has run:
+
+| Check | Question                                        | Result (2026-12-25)                                                                                                                           |
+| ----- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| P2    | Preflight from `http://localhost:4321` allowed? | ✔ 200; allow-origin echoes the origin; allows POST, PUT and `authorization, content-type, x-goog-upload-content-type, x-goog-upload-protocol` |
+| P3    | Upload response readable by the page?           | Not yet: an unauthenticated 401 carries no allow-origin, so it needs a real token                                                             |

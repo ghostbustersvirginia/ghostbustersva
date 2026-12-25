@@ -19,7 +19,9 @@
     "sync:apollo-threads": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/apollo-thread-sync.ts",
     "probe:invites": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/calendar-invite-probe.ts",
     "oidc:refresh": "sh scripts/refresh-oidc-token.sh",
-    "probe:event-edit": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/event-edit-probe.ts"
+    "probe:event-edit": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/event-edit-probe.ts",
+    "probe:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-probe.ts",
+    "setup:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-setup.ts"
   },
   "dependencies": {
     "@astrojs/markdoc": "^2.1.5",
