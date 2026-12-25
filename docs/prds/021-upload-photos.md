@@ -184,13 +184,15 @@ The app can't read the album, so the site keeps its own record of who uploaded w
    added; failed photos are counted, not listed.
 
 2. The list keeps the newest 500 entries per event (`LPUSH` + `LTRIM`, the pattern in
-   `appendEventEdit`). No expiry: the log lasts as long as the album.
-3. Helpers in `store.ts`: `appendPhotoUpload(eventId, entry)` and
-   `readPhotoUploads(eventId)`. Without Redis, appending logs a console error and
+   `appendEventEdit`). A running total in `photo-uploads-total:<eventId>` (`INCRBY`)
+   keeps the count right after trimming. No expiry on either: they last as long as the
+   album.
+3. Helpers in `store.ts`: `appendPhotoUpload(eventId, entry)` (returns the new total),
+   `readPhotoUploadTotal(eventId)` and `readPhotoUploads(eventId)`. Without Redis, appending logs a console error and
    reading returns an empty list, like the event edit log.
-4. `GET /api/photos/uploads?event=<eventId>` returns the event's entries, newest first,
-   to organizers only (`session.isOrganizer`); others get 403.
-5. On the upload page, every member sees "N photos uploaded so far" (from the log).
+4. `GET /api/photos/uploads?event=<eventId>` returns `{ total, albumUrl }` to every
+   member, and adds `entries`, newest first, only for organizers (`session.isOrganizer`).
+5. On the upload page, every member sees "N photos uploaded so far" (the total).
    Organizers also see an **Uploads** list: when, who, how many, the note, and a link to
    each photo (`productUrl`, which opens for anyone the album is shared with or for
    calendar-automation@).
@@ -241,19 +243,27 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
 - [ ] A batch with a note adds one entry to `photo-uploads:<eventId>` with no TTL
       (`TTL` returns -1), listing each added photo.
 - [ ] An organizer sees the Uploads list on the page; a non-organizer sees only the count,
-      and `GET /api/photos/uploads` returns 403 for them.
+      and `GET /api/photos/uploads` returns no `entries` for them.
 - [ ] An event from last year still takes uploads.
 
 ## Implementation notes
 
-- `src/lib/member-calendar/server/google-photos.ts`: refresh-token exchange and cache,
-  `batchCreate`, description builder (unit-test the builder and the started-event check).
-- `src/pages/api/photos/upload-token.ts`, `src/pages/api/photos/create.ts`,
-  `src/pages/api/photos/uploads.ts`.
-- `store.ts`: `appendPhotoUpload` and `readPhotoUploads` (R6).
-- `src/pages/members/photos.astro` and a `PhotoUploader` component.
-- Event dialog: an **Upload photos** link next to the existing actions.
-- Reuse the session and membership checks from `session.ts` and the calendar routes.
+- `src/lib/member-calendar/photos.ts`: rules shared by browser and server: accepted
+  types, limits, `photosOpen` (R1.3), `photoDescription` (R3.6), request and response
+  types.
+- `src/lib/member-calendar/server/google-photos.ts`: refresh-token exchange and cache
+  (refuses any scope beyond appendonly), `checkUploadEvent`, `createAlbumPhotos`
+  (batchCreate).
+- `src/pages/api/photos/upload-token.ts` (R2), `create.ts` (R4.3, R6.1),
+  `uploads.ts` (R6.4).
+- `store.ts`: `appendPhotoUpload`, `readPhotoUploadTotal`, `readPhotoUploads` (R6).
+- `src/pages/members/photos.astro` with `src/components/MemberPhotos/`:
+  `PhotoUploadApp` (sign-in, event lookup, R1), `PhotoUploader` (R3, R4), `UploadLog`
+  (R6.5), `upload-engine.ts` (token refresh, retries, 3 at a time; XHR for progress).
+- The session response has `photos` (`memberEnv.photosEnabled()`); the event dialog shows
+  **Upload photos** next to its links for started events (R1.4, R1.5).
+- Tests: `tests/member-photos-*.test.ts`, `tests/member-calendar-photos.test.ts`,
+  `tests/api-photos-*.test.ts`.
 
 ## Probe results
 

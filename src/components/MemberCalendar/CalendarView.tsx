@@ -123,6 +123,8 @@ interface Props {
   /** The viewer can edit events (PRD 018, R1). */
   canEditEvents?: boolean;
   canEditEventImages?: boolean;
+  /** Photo uploads are set up (PRD 021, R1.4). */
+  photosEnabled?: boolean;
   /** Rendered at the right end of the toolbar. Only used if the page header has no user-menu slot. */
   toolbarEnd?: ReactNode;
 }
@@ -157,6 +159,7 @@ export default function CalendarView({
   toolbarEnd,
   canEditEvents = false,
   canEditEventImages = false,
+  photosEnabled = false,
 }: Props) {
   const calendarRef = useRef<CalendarRef>(null);
   const [hidden, setHidden] = useState<Set<ChapterKey>>(() => loadHiddenChapters());
@@ -981,6 +984,7 @@ export default function CalendarView({
           onEdited={handleEdited}
           home={home}
           distance={distanceFor(selected)}
+          photosEnabled={photosEnabled}
         />
       )}
     </div>

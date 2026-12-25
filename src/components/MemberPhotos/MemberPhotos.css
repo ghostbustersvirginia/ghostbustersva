@@ -1,0 +1,325 @@
+/* Event photo uploads (PRD 021). Builds on MemberCalendar.css (mc-*) and site tokens. */
+
+.mp-root {
+  max-width: 56rem;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--space-lg);
+}
+
+/* --- Event header ------------------------------------------------------- */
+
+.mp-event {
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.mp-event__eyebrow {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.mp-event__title {
+  margin: var(--space-xs) 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  color: var(--color-heading-section);
+}
+
+.mp-event__when,
+.mp-event__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.mp-event__meta {
+  margin-top: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+/* --- Drop zone ---------------------------------------------------------- */
+
+.mp-uploader {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.mp-drop {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--color-surface);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  text-align: center;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.mp-drop--active {
+  border-color: var(--color-gb-green);
+  background: var(--color-surface-alt);
+}
+
+.mp-drop__icon {
+  font-size: 2rem;
+  color: var(--color-text-muted);
+}
+
+.mp-drop__text,
+.mp-drop__fine {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.mp-drop__fine {
+  font-size: var(--text-sm);
+}
+
+.mp-skipped {
+  margin: var(--space-xs) 0 0;
+  padding-left: 1.25em;
+}
+
+/* --- Chosen photos ------------------------------------------------------ */
+
+.mp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mp-photo {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.mp-photo--added {
+  border-color: var(--color-gb-green);
+}
+
+.mp-photo--failed {
+  border-color: #b3261e;
+}
+
+.mp-photo__img,
+.mp-photo__placeholder {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--color-surface-alt);
+}
+
+.mp-photo__placeholder {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-muted);
+}
+
+.mp-photo__placeholder svg {
+  font-size: 1.5rem;
+}
+
+.mp-photo__meta {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.mp-photo__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mp-photo__status {
+  color: var(--color-text-muted);
+}
+
+.mp-photo--added .mp-photo__status {
+  color: #1d4d1d;
+  font-weight: var(--weight-bold);
+}
+
+.mp-photo__error {
+  color: #b3261e;
+}
+
+.mp-photo__progress {
+  width: 100%;
+  height: 4px;
+  display: block;
+  accent-color: var(--color-gb-green);
+}
+
+.mp-photo__remove {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-xs);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-overlay-dark-soft);
+  color: #fff;
+  cursor: pointer;
+}
+
+.mp-photo__remove:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* --- Note and upload ---------------------------------------------------- */
+
+.mp-submit {
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: start;
+}
+
+.mp-note {
+  display: grid;
+  gap: var(--space-xs);
+  width: 100%;
+}
+
+.mp-note__label {
+  font-weight: var(--weight-bold);
+}
+
+.mp-note textarea {
+  width: 100%;
+  padding: var(--space-sm);
+  font: inherit;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+.mp-note textarea:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.mp-note__count,
+.mp-submit__fine {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.mp-note__count {
+  justify-self: end;
+}
+
+.mp-overall {
+  width: 100%;
+  accent-color: var(--color-gb-green);
+}
+
+/* --- Organizers' upload log --------------------------------------------- */
+
+.mp-log {
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.mp-log__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-md);
+  font-size: var(--text-base);
+}
+
+.mp-log__badge {
+  padding: 2px var(--space-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+}
+
+.mp-log__list {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mp-log__entry {
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border);
+}
+
+.mp-log__entry:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.mp-log__head,
+.mp-log__count,
+.mp-log__note {
+  margin: 0 0 var(--space-xs);
+}
+
+.mp-log__email,
+.mp-log__when,
+.mp-log__count {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.mp-log__when {
+  margin-left: var(--space-sm);
+}
+
+.mp-log__note {
+  font-style: italic;
+}
+
+.mp-log__photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-drop {
+    transition: none;
+  }
+}

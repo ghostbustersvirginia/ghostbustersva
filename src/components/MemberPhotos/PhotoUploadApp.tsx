@@ -1,0 +1,229 @@
+/**
+ * Event photo upload page island (PRD 021, R1, R6.5). Same sign-in as the
+ * member calendar; the page only works with an event ID in the URL.
+ */
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { CalendarEvent, SessionState } from "../../lib/member-calendar/types";
+import { photosOpen, type PhotoUploadsResponse } from "../../lib/member-calendar/photos";
+import {
+  ApiRequestError,
+  fetchEvent,
+  fetchPhotoUploads,
+  getSession,
+  signIn,
+  signOut,
+} from "../MemberCalendar/api";
+import { formatEventWhen } from "../MemberCalendar/format";
+import { forgetGoogleAccount } from "../MemberCalendar/google-identity";
+import NotMemberPanel from "../MemberCalendar/NotMemberPanel";
+import SignInPanel from "../MemberCalendar/SignInPanel";
+import PhotoUploader from "./PhotoUploader";
+import UploadLog from "./UploadLog";
+import "../MemberCalendar/MemberCalendar.css";
+import "./MemberPhotos.css";
+
+type EventState = { kind: "loading" } | { kind: "missing" } | { kind: "ok"; event: CalendarEvent };
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mc-panel">
+      <h2 className="mc-panel__title">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+const backToCalendar = (eventId?: string) =>
+  eventId ? `/members/calendar?${new URLSearchParams({ event: eventId })}` : "/members/calendar";
+
+export default function PhotoUploadApp() {
+  const [eventId] = useState(
+    () => new URLSearchParams(window.location.search).get("event")?.trim() ?? "",
+  );
+  const [session, setSession] = useState<SessionState | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [eventState, setEventState] = useState<EventState>({ kind: "loading" });
+  const [uploads, setUploads] = useState<PhotoUploadsResponse | null>(null);
+
+  useEffect(() => {
+    if (!eventId) return;
+    getSession()
+      .then(setSession)
+      .catch((e: Error) => setLoadError(e.message));
+  }, [eventId]);
+
+  const toSignedOut = useCallback((message?: string) => {
+    forgetGoogleAccount();
+    if (message) setSignInError(message);
+    setSession((s) => ({ state: "signed-out", clientId: s?.clientId ?? null }));
+  }, []);
+
+  const handleAuthError = useCallback(
+    (error: unknown) => {
+      if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
+        toSignedOut(error.message);
+        return true;
+      }
+      return false;
+    },
+    [toSignedOut],
+  );
+
+  const isMember = session?.state === "member";
+
+  const loadUploads = useCallback(() => {
+    fetchPhotoUploads(eventId)
+      .then(setUploads)
+      .catch((e) => {
+        if (!handleAuthError(e)) console.error("[photos] upload log", e);
+      });
+  }, [eventId, handleAuthError]);
+
+  useEffect(() => {
+    if (!isMember || !eventId) return;
+    setEventState({ kind: "loading" });
+    fetchEvent(eventId)
+      .then((event) => setEventState(event ? { kind: "ok", event } : { kind: "missing" }))
+      .catch((e) => {
+        if (!handleAuthError(e)) setLoadError(e instanceof Error ? e.message : String(e));
+      });
+    loadUploads();
+  }, [isMember, eventId, handleAuthError, loadUploads]);
+
+  const handleCredential = useCallback(async (credential: string) => {
+    setBusy(true);
+    setSignInError(null);
+    try {
+      setSession(await signIn(credential));
+    } catch (e) {
+      setSignInError(e instanceof Error ? e.message : "Sign-in failed. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOut();
+    } finally {
+      toSignedOut();
+    }
+  }, [toSignedOut]);
+
+  // R1.1: no event, no page.
+  if (!eventId) {
+    return (
+      <Panel title="Event not found">
+        <p className="mc-panel__text">
+          Open an event in the member calendar and choose <strong>Upload photos</strong>.
+        </p>
+        <a className="mc-btn" href={backToCalendar()}>
+          Go to the member calendar
+        </a>
+      </Panel>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mc-panel" role="alert">
+        <p className="mc-alert mc-alert--error">{loadError}</p>
+        <button type="button" className="mc-btn" onClick={() => window.location.reload()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (!session || (isMember && eventState.kind === "loading")) {
+    return (
+      <div className="mc-panel" aria-busy="true">
+        <p className="mc-panel__text">Loading…</p>
+      </div>
+    );
+  }
+
+  // R1.2: signing in here keeps the URL, so the member stays on this event.
+  if (session.state === "signed-out") {
+    return (
+      <SignInPanel
+        clientId={session.clientId}
+        onCredential={handleCredential}
+        busy={busy}
+        error={signInError}
+        intro="Members can upload their photos from GBVA events to the club album."
+      />
+    );
+  }
+
+  if (session.state === "not-member") {
+    return (
+      <NotMemberPanel
+        email={session.email}
+        request={session.request}
+        onSwitchAccount={handleSignOut}
+      />
+    );
+  }
+
+  if (eventState.kind === "missing") {
+    return (
+      <Panel title="Event not found">
+        <p className="mc-panel__text">This event doesn't exist, or it was cancelled.</p>
+        <a className="mc-btn" href={backToCalendar()}>
+          Go to the member calendar
+        </a>
+      </Panel>
+    );
+  }
+  if (eventState.kind !== "ok") return null;
+  const { event } = eventState;
+  const total = uploads?.total ?? 0;
+
+  let body: ReactNode;
+  if (!session.photos) {
+    body = <p className="mc-alert mc-alert--warn">Photo uploads aren't set up yet.</p>;
+  } else if (!photosOpen(event.start)) {
+    body = <p className="mc-alert mc-alert--warn">Photos open when the event starts.</p>;
+  } else {
+    body = (
+      <PhotoUploader
+        eventId={event.id}
+        albumUrl={uploads?.albumUrl ?? null}
+        onAuthError={handleAuthError}
+        onAdded={(newTotal) => {
+          setUploads((u) => (u ? { ...u, total: newTotal } : u));
+          if (session.user.isOrganizer) loadUploads();
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="mc-root mp-root">
+      <header className="mp-event">
+        <p className="mp-event__eyebrow">Upload photos for</p>
+        <h2 className="mp-event__title">{event.title}</h2>
+        <p className="mp-event__when">{formatEventWhen(event)}</p>
+        <p className="mp-event__meta">
+          {total > 0
+            ? `${total} ${total === 1 ? "photo" : "photos"} uploaded so far.`
+            : "No photos uploaded yet."}{" "}
+          <a href={backToCalendar(event.id)}>Back to the event</a>
+          {uploads?.albumUrl && (
+            <>
+              {" · "}
+              <a href={uploads.albumUrl} target="_blank" rel="noopener noreferrer">
+                View the album<span className="sr-only"> (opens in new tab)</span>
+              </a>
+            </>
+          )}
+        </p>
+      </header>
+      {body}
+      {session.user.isOrganizer && uploads?.entries && <UploadLog entries={uploads.entries} />}
+    </div>
+  );
+}

@@ -7,6 +7,7 @@
 import { Redis } from "@upstash/redis";
 import { memberEnv } from "./env";
 import { REMOVED, type LateChangeRecord, type SnapshotStatus } from "./records";
+import type { PhotoUploadLogEntry } from "../photos";
 
 export { REMOVED, type LateChangeRecord, type SnapshotStatus };
 
@@ -215,6 +216,67 @@ export async function appendEventEdit(entry: object): Promise<void> {
     await pipeline.exec();
   } catch (error) {
     warn("appendEventEdit", error);
+  }
+}
+
+/* --- Event photo upload log (PRD 021, R6) ------------------------------- */
+
+const PHOTO_UPLOADS_KEPT = 500;
+const photoUploadsKey = (eventId: string) => `photo-uploads:${eventId}`;
+/** A running total, so the count stays right after the list is trimmed. */
+const photoTotalKey = (eventId: string) => `photo-uploads-total:${eventId}`;
+
+/**
+ * Records one batch, newest first, with no expiry, and returns the event's new
+ * total, or null if it couldn't be recorded. Never throws: the photos are
+ * already in the album.
+ */
+export async function appendPhotoUpload(
+  eventId: string,
+  entry: PhotoUploadLogEntry,
+): Promise<number | null> {
+  const redis = getRedis();
+  if (!redis) {
+    console.error("[member-calendar] Photo upload not logged: Redis is not configured");
+    return null;
+  }
+  try {
+    const pipeline = redis.pipeline();
+    pipeline.lpush(photoUploadsKey(eventId), JSON.stringify(entry));
+    pipeline.ltrim(photoUploadsKey(eventId), 0, PHOTO_UPLOADS_KEPT - 1);
+    pipeline.incrby(photoTotalKey(eventId), entry.photos.length);
+    const results = await pipeline.exec();
+    const total = Number(results[2]);
+    return Number.isFinite(total) ? total : null;
+  } catch (error) {
+    warn("appendPhotoUpload", error);
+    return null;
+  }
+}
+
+/** The event's photo total; 0 without Redis. */
+export async function readPhotoUploadTotal(eventId: string): Promise<number> {
+  const redis = getRedis();
+  if (!redis) return 0;
+  try {
+    return Number(await redis.get<number | string>(photoTotalKey(eventId))) || 0;
+  } catch (error) {
+    warn("readPhotoUploadTotal", error);
+    return 0;
+  }
+}
+
+/** The event's batches, newest first; empty without Redis. Holds emails: organizers only. */
+export async function readPhotoUploads(eventId: string): Promise<PhotoUploadLogEntry[]> {
+  const redis = getRedis();
+  if (!redis) return [];
+  try {
+    const rows = await redis.lrange<PhotoUploadLogEntry | string>(photoUploadsKey(eventId), 0, -1);
+    // Upstash parses JSON values itself; older clients return strings.
+    return rows.map((row) => (typeof row === "string" ? JSON.parse(row) : row));
+  } catch (error) {
+    warn("readPhotoUploads", error);
+    return [];
   }
 }
 
