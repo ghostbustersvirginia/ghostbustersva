@@ -223,42 +223,52 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
   const doneBytes = pending.reduce((n, i) => n + i.file.size * i.progress, 0);
   const overall = totalBytes ? doneBytes / totalBytes : 0;
 
+  const room = PHOTO_LIMITS.maxFiles - pending.length;
+  const dropHandlers = {
+    onDragOver: (e: DragEvent) => {
+      e.preventDefault();
+      if (!busy) setDragging(true);
+    },
+    onDragLeave: (e: DragEvent) => {
+      // Moving between cards fires dragleave on the grid; only leaving it counts.
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+    },
+    onDrop,
+  };
+  const chooseButton = (label: string) => (
+    <button
+      type="button"
+      className="mc-btn mc-btn--primary"
+      onClick={() => inputRef.current?.click()}
+      disabled={busy}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <section className="mp-uploader" aria-label="Upload photos">
-      <div
-        className={`mp-drop${dragging ? " mp-drop--active" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!busy) setDragging(true);
+      <input
+        ref={inputRef}
+        type="file"
+        accept={PHOTO_ACCEPT}
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files?.length) addFiles(e.target.files);
+          e.target.value = "";
         }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
-        <FaCamera className="mp-drop__icon" aria-hidden="true" />
-        <p className="mp-drop__text">Drop photos here, or</p>
-        <button
-          type="button"
-          className="mc-btn mc-btn--primary"
-          onClick={() => inputRef.current?.click()}
-          disabled={busy}
-        >
-          Choose photos
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept={PHOTO_ACCEPT}
-          multiple
-          hidden
-          onChange={(e) => {
-            if (e.target.files?.length) addFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        <p className="mp-drop__fine">
-          JPEG, PNG, HEIC, WebP, GIF or AVIF · up to {PHOTO_LIMITS.maxFiles} photos, 50 MB each
-        </p>
-      </div>
+      />
+      {items.length === 0 && (
+        <div className={`mp-drop${dragging ? " mp-drop--active" : ""}`} {...dropHandlers}>
+          <FaCamera className="mp-drop__icon" aria-hidden="true" />
+          <p className="mp-drop__text">Drop photos here, or</p>
+          {chooseButton("Choose photos")}
+          <p className="mp-drop__fine">
+            JPEG, PNG, HEIC, WebP, GIF or AVIF · up to {PHOTO_LIMITS.maxFiles} photos, 50 MB each
+          </p>
+        </div>
+      )}
 
       {skipped.length > 0 && (
         <div className="mc-alert mc-alert--warn" role="status">
@@ -276,7 +286,11 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
       )}
 
       {items.length > 0 && (
-        <ul className="mp-grid" aria-label="Chosen photos">
+        <ul
+          className={`mp-grid${dragging ? " mp-grid--dragging" : ""}`}
+          aria-label="Chosen photos"
+          {...dropHandlers}
+        >
           {items.map((item) => (
             <li key={item.id} className={`mp-photo mp-photo--${item.status}`}>
               {item.noPreview ? (
@@ -341,6 +355,13 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
               )}
             </li>
           ))}
+          {room > 0 && (
+            <li className={`mp-add${dragging ? " mp-add--active" : ""}`}>
+              <FaCamera className="mp-drop__icon" aria-hidden="true" />
+              {chooseButton(pending.length > 0 ? "Add more" : "Choose photos")}
+              <p className="mp-drop__fine">or drop them here · {room} more, 50 MB each</p>
+            </li>
+          )}
         </ul>
       )}
 

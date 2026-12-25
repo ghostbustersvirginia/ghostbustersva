@@ -101,6 +101,34 @@
   list-style: none;
 }
 
+.mp-grid--dragging {
+  outline: 2px dashed var(--color-gb-green);
+  outline-offset: var(--space-xs);
+  border-radius: var(--radius-md);
+}
+
+/* The drop zone, as the grid's last tile once photos are chosen. */
+.mp-add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-sm);
+  min-height: 10rem;
+  padding: var(--space-md) var(--space-sm);
+  background: var(--color-surface);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  text-align: center;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.mp-add--active {
+  border-color: var(--color-gb-green);
+  background: var(--color-surface-alt);
+}
+
 .mp-photo {
   position: relative;
   display: grid;
@@ -345,6 +373,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mp-add,
   .mp-drop {
     transition: none;
   }
