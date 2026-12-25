@@ -157,6 +157,35 @@ describe("POST /api/photos/create", () => {
     expect(await res.json()).toMatchObject({ added: 1, total: 3 });
   });
 
+  it("gives each photo its own caption and logs it (R3.7)", async () => {
+    state.created = [
+      { uploadToken: "u1", ok: true, mediaItemId: "m1", productUrl: "https://photos/m1" },
+      { uploadToken: "u2", ok: true, mediaItemId: "m2", productUrl: "https://photos/m2" },
+    ];
+    await post({
+      eventId: "e1",
+      note: "Downtown",
+      items: [
+        { uploadToken: "u1", fileName: "a.jpg", caption: "  Ecto-1 leading  " },
+        { uploadToken: "u2", fileName: "b.jpg", caption: "x".repeat(400) },
+      ],
+    });
+    const [first, second] = state.createCalls[0].photos as { description: string }[];
+    expect(first.description).toBe(
+      "Holiday Parade — Dec 20, 2026\nUploaded by Pat Member\nEcto-1 leading\nDowntown",
+    );
+    expect(second.description).toContain(`${"x".repeat(300)}\nDowntown`);
+    expect(second.description).not.toContain("x".repeat(301));
+    const photos = state.logged[0].entry.photos as { caption?: string }[];
+    expect(photos.map((p) => p.caption)).toEqual(["Ecto-1 leading", "x".repeat(300)]);
+  });
+
+  it("leaves captions out of the description and log when there are none", async () => {
+    await post();
+    const photos = state.logged[0].entry.photos as object[];
+    expect(photos[0]).not.toHaveProperty("caption");
+  });
+
   it("uses the event's title without the chapter prefix", async () => {
     state.eventCheck = {
       ok: true,

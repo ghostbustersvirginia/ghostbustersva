@@ -39,9 +39,13 @@ export default function UploadLog({ entries }: { entries: PhotoUploadLogEntry[] 
                         {photo.fileName}
                         <span className="sr-only"> (opens Google Photos in a new tab)</span>
                       </a>
+                      {photo.caption && <span className="mp-log__caption">: {photo.caption}</span>}
                     </li>
                   ) : (
-                    <li key={photo.mediaItemId || i}>{photo.fileName}</li>
+                    <li key={photo.mediaItemId || i}>
+                      {photo.fileName}
+                      {photo.caption && <span className="mp-log__caption">: {photo.caption}</span>}
+                    </li>
                   ),
                 )}
               </ul>

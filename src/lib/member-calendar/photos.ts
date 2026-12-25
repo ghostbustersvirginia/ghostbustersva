@@ -8,8 +8,10 @@ export const PHOTO_LIMITS = {
   maxFiles: 50,
   /** Bytes per photo (R3.3). */
   maxBytes: 50 * 1024 * 1024,
-  /** The member's note (R3.5). */
+  /** The member's note for the whole batch (R3.5). */
   noteMax: 500,
+  /** One photo's own caption (R3.7). */
+  captionMax: 300,
   /** Google's description limit (R3.6). */
   descriptionMax: 1000,
   /** File names kept in batchCreate and the log. */
@@ -88,23 +90,35 @@ export function photoDateLabel(start: string): string {
   }).format(date);
 }
 
-/** Trims and collapses the member's note to the limit (R3.5). */
-export function cleanNote(note: unknown): string {
-  if (typeof note !== "string") return "";
-  return note.replace(/\r\n?/g, "\n").trim().slice(0, PHOTO_LIMITS.noteMax);
+/** Trims, normalizes line breaks and cuts free text to `max`. */
+function cleanText(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\r\n?/g, "\n").trim().slice(0, max);
 }
 
-/** The description saved on each photo (R3.6). */
+/** The member's note for the batch (R3.5). */
+export const cleanNote = (note: unknown) => cleanText(note, PHOTO_LIMITS.noteMax);
+
+/** One photo's caption (R3.7). */
+export const cleanCaption = (caption: unknown) => cleanText(caption, PHOTO_LIMITS.captionMax);
+
+/**
+ * The description saved on each photo (R3.6): the event and date, who uploaded
+ * it, the photo's own caption, then the batch note.
+ */
 export function photoDescription(input: {
   title: string;
   start: string;
   memberName: string;
   note?: string;
+  caption?: string;
 }): string {
   const lines = [
     `${input.title.trim() || "GBVA event"} — ${photoDateLabel(input.start)}`,
     `Uploaded by ${input.memberName.trim() || "a member"}`,
   ];
+  const caption = cleanCaption(input.caption);
+  if (caption) lines.push(caption);
   const note = cleanNote(input.note);
   if (note) lines.push(note);
   return lines.join("\n").slice(0, PHOTO_LIMITS.descriptionMax);
@@ -113,6 +127,8 @@ export function photoDescription(input: {
 export interface PhotoCreateItem {
   uploadToken: string;
   fileName: string;
+  /** This photo's own caption (R3.7). */
+  caption?: string;
 }
 
 export interface PhotoCreateRequest {
@@ -143,7 +159,7 @@ export interface PhotoUploadLogEntry {
   email: string;
   name: string;
   note: string;
-  photos: { fileName: string; mediaItemId: string; productUrl: string }[];
+  photos: { fileName: string; mediaItemId: string; productUrl: string; caption?: string }[];
   failed: number;
 }
 

@@ -27,6 +27,8 @@ interface Item {
   progress: number;
   uploadToken?: string;
   error?: string;
+  /** This photo's own caption (R3.7). */
+  caption: string;
 }
 
 interface Skipped {
@@ -113,6 +115,7 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
           noPreview: false,
           status: "ready",
           progress: 0,
+          caption: "",
         });
       }
     }
@@ -176,7 +179,11 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
           note,
           items: todo
             .filter((i) => uploaded.has(i.id))
-            .map((i) => ({ uploadToken: uploaded.get(i.id)!, fileName: i.file.name })),
+            .map((i) => ({
+              uploadToken: uploaded.get(i.id)!,
+              fileName: i.file.name,
+              ...(i.caption.trim() ? { caption: i.caption } : {}),
+            })),
         });
         const byToken = new Map(response.results.map((r) => [r.uploadToken, r]));
         for (const item of todo) {
@@ -295,6 +302,24 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
                   {item.status === "ready" && ` · ${formatSize(item.file.size)}`}
                 </span>
                 {item.error && <span className="mp-photo__error">{item.error}</span>}
+                {item.status === "added" ? (
+                  item.caption.trim() && <span className="mp-photo__caption">{item.caption}</span>
+                ) : (
+                  <textarea
+                    className="mp-photo__caption-input"
+                    value={item.caption}
+                    onChange={(e) =>
+                      update(item.id, {
+                        caption: e.target.value.slice(0, PHOTO_LIMITS.captionMax),
+                      })
+                    }
+                    maxLength={PHOTO_LIMITS.captionMax}
+                    rows={2}
+                    disabled={busy}
+                    placeholder="Caption (optional)"
+                    aria-label={`Caption for ${item.file.name}`}
+                  />
+                )}
               </div>
               {(item.status === "uploading" || item.status === "uploaded") && (
                 <progress
@@ -322,7 +347,7 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
       {pending.length > 0 && (
         <div className="mp-submit">
           <label className="mp-note">
-            <span className="mp-note__label">Note (optional)</span>
+            <span className="mp-note__label">Note for all photos (optional)</span>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value.slice(0, PHOTO_LIMITS.noteMax))}
@@ -336,7 +361,7 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
             </span>
           </label>
           <p className="mp-submit__fine">
-            Each photo's description will name the event and you, plus your note.
+            Each photo's description will name the event and you, plus its caption and your note.
           </p>
           {busy && (
             <progress

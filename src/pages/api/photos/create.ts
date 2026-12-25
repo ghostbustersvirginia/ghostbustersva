@@ -24,6 +24,7 @@ import {
 } from "../../../lib/member-calendar/server/http";
 import { appendPhotoUpload, readPhotoUploadTotal } from "../../../lib/member-calendar/server/store";
 import {
+  cleanCaption,
   cleanNote,
   PHOTO_LIMITS,
   photoDescription,
@@ -51,10 +52,15 @@ function parseItems(value: unknown): PhotoCreateItem[] | null {
   }
   const items = new Map<string, PhotoCreateItem>();
   for (const raw of value) {
-    const item = raw as { uploadToken?: unknown; fileName?: unknown } | null;
+    const item = raw as { uploadToken?: unknown; fileName?: unknown; caption?: unknown } | null;
     const token = typeof item?.uploadToken === "string" ? item.uploadToken.trim() : "";
     if (!token || token.length > MAX_UPLOAD_TOKEN_LENGTH) return null;
-    items.set(token, { uploadToken: token, fileName: cleanFileName(item?.fileName) });
+    const caption = cleanCaption(item?.caption);
+    items.set(token, {
+      uploadToken: token,
+      fileName: cleanFileName(item?.fileName),
+      ...(caption ? { caption } : {}),
+    });
   }
   return [...items.values()];
 }
@@ -108,35 +114,45 @@ export const POST: APIRoute = async ({ request }) => {
       );
     }
 
-    // Built here, not taken from the browser, apart from the note (R3.6).
-    const description = photoDescription({
-      title: parseEventTitle(event.event.summary).title,
-      start: eventStart(event.event),
-      memberName: session.name,
-      note,
-    });
+    // Built here, not taken from the browser, apart from the note and captions (R3.6).
+    const describe = (caption?: string) =>
+      photoDescription({
+        title: parseEventTitle(event.event.summary).title,
+        start: eventStart(event.event),
+        memberName: session.name,
+        note,
+        caption,
+      });
     const { accessToken } = await getPhotosUploadToken();
     const created = await createAlbumPhotos(
       accessToken,
       albumId,
-      items.map((item) => ({ ...item, description })),
+      items.map(({ uploadToken, fileName, caption }) => ({
+        uploadToken,
+        fileName,
+        description: describe(caption),
+      })),
     );
 
     const added = created.filter((c) => c.ok);
     const failed = created.length - added.length;
     let total: number | null = null;
     if (added.length > 0) {
-      const names = new Map(items.map((i) => [i.uploadToken, i.fileName]));
+      const byToken = new Map(items.map((i) => [i.uploadToken, i]));
       total = await appendPhotoUpload(eventId, {
         at: new Date().toISOString(),
         email: session.email,
         name: session.name,
         note,
-        photos: added.map((c) => ({
-          fileName: names.get(c.uploadToken) ?? "photo",
-          mediaItemId: c.mediaItemId ?? "",
-          productUrl: c.productUrl ?? "",
-        })),
+        photos: added.map((c) => {
+          const item = byToken.get(c.uploadToken);
+          return {
+            fileName: item?.fileName ?? "photo",
+            mediaItemId: c.mediaItemId ?? "",
+            productUrl: c.productUrl ?? "",
+            ...(item?.caption ? { caption: item.caption } : {}),
+          };
+        }),
         failed,
       });
     }

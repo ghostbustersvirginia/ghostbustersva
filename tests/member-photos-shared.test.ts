@@ -1,6 +1,7 @@
 /** PRD 021: shared photo rules (R1.3, R3.2, R3.3, R3.5, R3.6). */
 import { describe, expect, it } from "vitest";
 import {
+  cleanCaption,
   cleanNote,
   PHOTO_ACCEPT,
   photoDateLabel,
@@ -97,6 +98,45 @@ describe("photoDescription", () => {
       note: "n".repeat(500),
     });
     expect(description.length).toBe(1000);
+  });
+});
+
+describe("photo captions (R3.7)", () => {
+  it("puts the photo's caption before the batch note", () => {
+    expect(
+      photoDescription({
+        title: "Holiday Parade",
+        start: "2026-12-20",
+        memberName: "Pat",
+        caption: " Ecto-1 leading ",
+        note: "Downtown Richmond",
+      }),
+    ).toBe("Holiday Parade — Dec 20, 2026\nUploaded by Pat\nEcto-1 leading\nDowntown Richmond");
+  });
+
+  it("works with a caption and no note, and cuts captions to 300", () => {
+    expect(
+      photoDescription({
+        title: "T",
+        start: "2026-12-20",
+        memberName: "Pat",
+        caption: "Just this",
+      }),
+    ).toBe("T — Dec 20, 2026\nUploaded by Pat\nJust this");
+    expect(cleanCaption("c".repeat(400))).toHaveLength(300);
+    expect(cleanCaption(null)).toBe("");
+  });
+
+  it("keeps the longest caption and note within 1,000 characters", () => {
+    const description = photoDescription({
+      title: "Holiday Parade",
+      start: "2026-12-20",
+      memberName: "Pat Member",
+      caption: "c".repeat(300),
+      note: "n".repeat(500),
+    });
+    expect(description.length).toBeLessThanOrEqual(1000);
+    expect(description.endsWith("n".repeat(500))).toBe(true);
   });
 });
 

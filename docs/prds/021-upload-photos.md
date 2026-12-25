@@ -127,11 +127,16 @@ delete anything. Members are trusted, and the token goes only to signed-in membe
    ```
    <Event title> — <Mon D, YYYY>
    Uploaded by <member name>
+   <the photo's caption, if any>
    <note, if any>
    ```
 
    The server builds it from the event and the session, not from text the browser sends,
-   except the note. It's trimmed to 1,000 characters.
+   except the caption and note. It's trimmed to 1,000 characters.
+
+7. Each photo has its own optional **caption**, up to 300 characters, typed on its card
+   before uploading. It goes only in that photo's description, ahead of the batch note.
+   After the photo is added, the card shows the caption as text.
 
 ### R4. Uploading
 
@@ -175,13 +180,16 @@ The app can't read the album, so the site keeps its own record of who uploaded w
      "email": "member@example.com",
      "name": "Member Name",
      "note": "Group shot by the Ecto-1",
-     "photos": [{ "fileName": "IMG_1234.HEIC", "mediaItemId": "…", "productUrl": "…" }],
+     "photos": [
+       { "fileName": "IMG_1234.HEIC", "mediaItemId": "…", "productUrl": "…", "caption": "Ecto-1" }
+     ],
      "failed": 1
    }
    ```
 
    `mediaItemId` and `productUrl` come from the `batchCreate` result for each photo
-   added; failed photos are counted, not listed.
+   added, and `caption` is there only when the photo had one; failed photos are counted,
+   not listed. The organizers' list shows each photo's caption next to its link.
 
 2. The list keeps the newest 500 entries per event (`LPUSH` + `LTRIM`, the pattern in
    `appendEventEdit`). A running total in `photo-uploads-total:<eventId>` (`INCRBY`)
