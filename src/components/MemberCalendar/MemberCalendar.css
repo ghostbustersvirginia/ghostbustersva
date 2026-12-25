@@ -266,7 +266,8 @@
   gap: var(--space-xs) var(--space-md);
 }
 
-.mc-dialog__discord {
+.mc-dialog__discord,
+.mc-dialog__photos {
   display: inline-flex;
   align-items: center;
   gap: 0.35em;

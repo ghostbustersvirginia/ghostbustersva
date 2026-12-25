@@ -1,0 +1,62 @@
+---
+/**
+ * Event photo uploads (PRD 021). Members upload photos from one event, named
+ * by ?event=<id>, straight to the club's Google Photos album.
+ *
+ * The page shell is static; the React island handles sign-in and talks to
+ * /api/photos/*, which hands out upload tokens and adds the photos.
+ */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
+import PhotoUploadApp from "../../components/MemberPhotos/PhotoUploadApp";
+---
+
+<BaseLayout
+  title="Upload Event Photos"
+  description="Members can upload their photos from Ghostbusters Virginia events."
+  canonical="/members/photos"
+  robots="noindex,nofollow"
+>
+  <section class="page" aria-labelledby="member-photos-title">
+    <div class="page-band page-band--white">
+      <div class="container container--mid">
+        <PageHeader
+          id="member-photos-title"
+          title="Event Photos"
+          subtitle="Share your photos from a GBVA event with the franchise."
+        />
+      </div>
+    </div>
+
+    <div class="page-band page-band--alt">
+      <div class="container member-photos-container">
+        <PhotoUploadApp client:only="react" />
+        <noscript>
+          <p class="member-photos-noscript">
+            Uploading photos needs JavaScript. Please enable it and reload the page.
+          </p>
+        </noscript>
+      </div>
+    </div>
+  </section>
+
+  <style>
+    .page-band {
+      padding-block: var(--space-lg);
+    }
+    .member-photos-container {
+      max-width: var(--content-width-wide);
+      margin-inline: auto;
+      padding-inline: var(--space-lg);
+    }
+    .member-photos-noscript {
+      text-align: center;
+      color: var(--color-text-muted);
+    }
+    @media (max-width: 768px) {
+      .member-photos-container {
+        padding-inline: var(--space-md);
+      }
+    }
+  </style>
+</BaseLayout>
