@@ -117,18 +117,22 @@ export interface CreatedPhoto {
   productUrl?: string;
 }
 
-/**
- * Turns upload tokens into photos in the album (mediaItems:batchCreate, at
- * most 50). Google reports each photo separately; a failure of the whole call
- * (bad album, bad token) throws.
- */
-export async function createAlbumPhotos(
+export class PhotosApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly googleMessage: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "PhotosApiError";
+  }
+}
+
+async function batchCreate(
   accessToken: string,
   albumId: string,
   photos: NewPhoto[],
 ): Promise<CreatedPhoto[]> {
-  if (photos.length === 0) return [];
-  if (photos.length > 50) throw new Error("batchCreate takes at most 50 photos");
   const res = await fetch("https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate", {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
@@ -149,8 +153,11 @@ export async function createAlbumPhotos(
     error?: { status?: string; message?: string };
   };
   if (!res.ok) {
-    throw new Error(
-      `Google Photos batchCreate failed (${res.status} ${body.error?.status ?? ""}: ${body.error?.message ?? ""})`,
+    const googleMessage = body.error?.message ?? "";
+    throw new PhotosApiError(
+      res.status,
+      googleMessage,
+      `Google Photos batchCreate failed (${res.status} ${body.error?.status ?? ""}: ${googleMessage})`,
     );
   }
   const byToken = new Map((body.newMediaItemResults ?? []).map((r) => [r.uploadToken, r]));
@@ -166,4 +173,37 @@ export async function createAlbumPhotos(
         }
       : { uploadToken, ok, message: result?.status?.message || "Google didn't add this photo." };
   });
+}
+
+/**
+ * Turns upload tokens into photos in the album (mediaItems:batchCreate, at
+ * most 50). Google reports each photo separately, except that one invalid or
+ * expired upload token makes it refuse the whole batch with a 400; then each
+ * photo is tried on its own, so only the bad ones fail. Other failures of the
+ * whole call (bad album, bad access token) throw.
+ */
+export async function createAlbumPhotos(
+  accessToken: string,
+  albumId: string,
+  photos: NewPhoto[],
+): Promise<CreatedPhoto[]> {
+  if (photos.length === 0) return [];
+  if (photos.length > 50) throw new Error("batchCreate takes at most 50 photos");
+  try {
+    return await batchCreate(accessToken, albumId, photos);
+  } catch (error) {
+    const badItem =
+      error instanceof PhotosApiError &&
+      error.status === 400 &&
+      /upload token/i.test(error.googleMessage);
+    if (!badItem) throw error;
+    if (photos.length === 1) {
+      return [{ uploadToken: photos[0].uploadToken, ok: false, message: error.googleMessage }];
+    }
+    const results: CreatedPhoto[] = [];
+    for (const photo of photos) {
+      results.push(...(await createAlbumPhotos(accessToken, albumId, [photo])));
+    }
+    return results;
+  }
 }

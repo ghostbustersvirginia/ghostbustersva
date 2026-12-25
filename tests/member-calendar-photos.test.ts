@@ -179,6 +179,43 @@ describe("createAlbumPhotos", () => {
     );
   });
 
+  it("tries each photo alone when one bad upload token fails the batch", async () => {
+    const badToken = () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            status: "INVALID_ARGUMENT",
+            message: "Request must contain a valid upload token.",
+          },
+        }),
+        { status: 400 },
+      );
+    const added = (token: string) =>
+      new Response(
+        JSON.stringify({
+          newMediaItemResults: [
+            {
+              uploadToken: token,
+              mediaItem: { id: `m-${token}`, productUrl: `https://p/${token}` },
+            },
+          ],
+        }),
+      );
+    fetchMock
+      .mockResolvedValueOnce(badToken()) // the batch
+      .mockResolvedValueOnce(added("u1"))
+      .mockResolvedValueOnce(badToken()) // u2 alone
+      .mockResolvedValueOnce(added("u3"));
+    expect(await createAlbumPhotos("at", "album-1", photos)).toEqual([
+      { uploadToken: "u1", ok: true, mediaItemId: "m-u1", productUrl: "https://p/u1" },
+      { uploadToken: "u2", ok: false, message: "Request must contain a valid upload token." },
+      { uploadToken: "u3", ok: true, mediaItemId: "m-u3", productUrl: "https://p/u3" },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const lone = JSON.parse(fetchMock.mock.calls[2][1].body);
+    expect(lone.newMediaItems).toHaveLength(1);
+  });
+
   it("does nothing for no photos and refuses more than 50", async () => {
     expect(await createAlbumPhotos("at", "album-1", [])).toEqual([]);
     const many = Array.from({ length: 51 }, (_, n) => ({ ...photos[0], uploadToken: `u${n}` }));
