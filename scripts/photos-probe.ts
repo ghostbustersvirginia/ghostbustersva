@@ -122,7 +122,7 @@ interface Created {
 
 async function batchCreate(
   token: string,
-  albumId: string,
+  albumId: string | undefined,
   uploadToken: string,
   fileName: string,
   description: string,
@@ -211,12 +211,20 @@ async function serviceAccountCheck(id: string, question: string, subject?: strin
     check(id, question, true, `refused at token: ${message.slice(0, 120)}`);
     return;
   }
+  // Google takes the bytes from any valid token; creating the photo is the real test.
   const result = await upload(token, jpeg, "image/jpeg");
+  if (!result.uploadToken) {
+    check(id, question, true, `refused at upload: ${result.error}`);
+    return;
+  }
+  const created = await batchCreate(token, undefined, result.uploadToken, "sa-probe.jpg", "Probe");
   check(
     id,
     question,
-    !result.ok,
-    result.ok ? "UPLOAD WORKED, a service account can upload" : `refused: ${result.error}`,
+    !created.ok,
+    created.ok
+      ? "PHOTO CREATED, a service account can upload"
+      : `bytes accepted, batchCreate refused: ${created.detail}`,
   );
 }
 

@@ -1,6 +1,6 @@
 # PRD 021: Upload Event Photos
 
-**Status:** draft
+**Status:** in-progress (phase 0 done)
 **Author:** Jonathan Cook
 **Date:** 2026-12-24
 
@@ -20,15 +20,16 @@ data goes from the member's browser straight to Google, not through the GBVA ser
 - **No service accounts.** The Photos Library API acts for a signed-in Google user. It
   doesn't take service accounts, domain-wide delegation or our Vercel OIDC route
   (`google-auth.ts`). calendar-automation@ authorizes the app once, and the server keeps
-  that refresh token. Phase 0 confirms this.
+  that refresh token. Phase 0 confirmed this (P7, P8).
 - **Upload flow.** A file is uploaded in two steps. First, `POST /v1/uploads` sends the
   bytes and returns an upload token. Then `mediaItems:batchCreate` turns up to 50 upload
   tokens into photos, each with an album and a description of up to 1,000 characters.
   Upload tokens last a day.
 - **Why direct upload.** Vercel Functions accept request bodies up to 4.5 MB. Phone photos
   are often bigger, and sending them through the server costs bandwidth and function time.
-- **Unknown.** Google's docs don't say whether `photoslibrary.googleapis.com/v1/uploads`
-  allows browser (CORS) requests. Phase 0 answers this before anything else is built.
+- **Browser uploads work.** Google's docs don't mention CORS, but phase 0 showed that
+  `photoslibrary.googleapis.com/v1/uploads` allows browser uploads from our origins (P2,
+  P3).
 
 ## Decisions
 
@@ -223,8 +224,7 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
 
 ## Acceptance Criteria
 
-- [ ] Phase 0 results are recorded, and browser upload works (or a decision is made on
-      the fallback).
+- [x] Phase 0 results are recorded, and browser upload works.
 - [ ] A started event's dialog shows **Upload photos**; a future event's doesn't.
 - [ ] `/members/photos` without an event, or with an unknown event, shows "event not
       found"; signed out, it asks the member to sign in.
@@ -257,10 +257,33 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
 
 ## Probe results
 
-`npm run probe:photos` prints a table for this section. Until the Photos OAuth client and
-refresh token exist, only the unauthenticated part has run:
+Run on 2026-12-25 with `npm run probe:photos`, as calendar-automation@, twice; the results
+matched. **Browser upload works, so phase 1 can start with no change to the plan.**
 
-| Check | Question                                        | Result (2026-12-25)                                                                                                                           |
-| ----- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| P2    | Preflight from `http://localhost:4321` allowed? | ✔ 200; allow-origin echoes the origin; allows POST, PUT and `authorization, content-type, x-goog-upload-content-type, x-goog-upload-protocol` |
-| P3    | Upload response readable by the page?           | Not yet: an unauthenticated 401 carries no allow-origin, so it needs a real token                                                             |
+| Check | Question                                                       | Result                                                                                 |
+| ----- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| P1    | Refresh token gives an appendonly-only token?                  | ✔ only `photoslibrary.appendonly`; lasts 60 min                                        |
+| P2    | Preflight from `http://localhost:4321` allowed?                | ✔ 200, allow-origin echoes the origin                                                  |
+| P2    | Preflight from `https://gbva-site.vercel.app` allowed?         | ✔ 200, allow-origin echoes the origin                                                  |
+| P3    | Upload with an `Origin` header returns a token + allow-origin? | ✔ 200, allow-origin `http://localhost:4321`                                            |
+| P4    | `batchCreate` adds it to the album with the description?       | ✔ created, description intact (including non-ASCII)                                    |
+| P5    | HEIC accepted?                                                 | ✔ 220 KB, created                                                                      |
+| P6    | 20 MB JPEG accepted in one raw upload?                         | ✔ created, 9–10 s                                                                      |
+| P7    | Service account (as itself) refused?                           | ✔ bytes accepted, but `batchCreate` refused: 403 "Service accounts are not supported." |
+| P8    | Service account (delegated as calendar-automation@) refused?   | ✔ refused at token exchange (401); Photos scope not in delegation                      |
+| P9    | Photos and description visible in Google Photos?               | ✔ yes                                                                                  |
+
+Notes:
+
+- **P7:** the first runs reported "upload worked" because the probe only sent the bytes.
+  `/v1/uploads` takes bytes from any valid token; creating the photo is what Google
+  refuses. A follow-up run of `batchCreate` with the service account's token returned
+  403 "Service accounts are not supported.", and the probe now checks that step.
+- **P8:** this is inconclusive only in theory, since the Photos scope wasn't added to
+  domain-wide delegation. P7's error and Google's docs both say service accounts aren't
+  supported, so the refresh token stays the plan.
+- **P6:** a 20 MB raw upload took about 10 s on a home connection. The page should show
+  progress for each photo (R4.1). Resumable uploads aren't needed at the 50 MB cap.
+- **P9:** in the first run, the Photos app hung when signing in as calendar-automation@;
+  in the second run, the photos and description were visible.
+- The probe album and photos stay in calendar-automation@'s library; delete them by hand.
