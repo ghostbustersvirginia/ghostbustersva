@@ -19,6 +19,11 @@ import type {
 } from "../../lib/member-calendar/types";
 import { splitRange } from "../../lib/member-calendar/filters";
 import type { GeoResult } from "../../lib/member-calendar/geo";
+import type {
+  PhotoCreateRequest,
+  PhotoCreateResponse,
+  PhotoUploadsResponse,
+} from "../../lib/member-calendar/photos";
 
 export class ApiRequestError extends Error {
   constructor(
@@ -222,3 +227,25 @@ export async function fetchSeriesOwnValues(
   );
   return data.ownValues;
 }
+
+/* --- Event photo uploads (PRD 021) --------------------------------------- */
+
+/** A short-lived, upload-only Google Photos token for one event (R2). Keep it in memory. */
+export const getPhotoUploadToken = (eventId: string) =>
+  request<{ ok: true; accessToken: string; expiresAt: number }>("/api/photos/upload-token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ eventId }),
+  });
+
+/** Adds uploaded photos to the album with their descriptions (R4.3). */
+export const createPhotos = (body: PhotoCreateRequest) =>
+  request<PhotoCreateResponse>("/api/photos/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+/** The event's photo total, plus the upload log for organizers (R6.4). */
+export const fetchPhotoUploads = (eventId: string) =>
+  request<PhotoUploadsResponse>(`/api/photos/uploads?${new URLSearchParams({ event: eventId })}`);

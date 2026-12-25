@@ -55,6 +55,7 @@ export const GET: APIRoute = async ({ request }) => {
         },
         discord: await discordLinkState(session.email),
         calendarBoard: session.isOrganizer && calendarBoardEnabled(),
+        photos: memberEnv.photosEnabled(),
       } satisfies SessionState),
       check.setCookie,
     );
@@ -132,6 +133,7 @@ export const POST: APIRoute = async ({ request }) => {
         },
         discord: await discordLinkState(user.email),
         calendarBoard: membership.isOrganizer && calendarBoardEnabled(),
+        photos: memberEnv.photosEnabled(),
       } satisfies SessionState,
       200,
       headers,

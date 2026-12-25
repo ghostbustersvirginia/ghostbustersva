@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FaDiscord, FaImage, FaPencil } from "react-icons/fa6";
+import { FaCamera, FaDiscord, FaImage, FaPencil } from "react-icons/fa6";
 import { getChapter, GENERAL_SHORT } from "../../lib/member-calendar/chapters";
+import { photosOpen } from "../../lib/member-calendar/photos";
 import {
   buildRawTitle,
   createRequestFromDraft,
@@ -65,6 +66,8 @@ interface Props {
   onCreated?: (event: CalendarEvent, message: DialogMessage, days: CalendarEvent[]) => void;
   /** Shown when the dialog opens, such as "Event created." (PRD 019, R4.1). */
   notice?: DialogMessage | null;
+  /** Photo uploads are set up: started events link to the upload page (PRD 021, R1.4). */
+  photosEnabled?: boolean;
 }
 
 export type DialogMessage = { kind: "ok" | "error"; text: string };
@@ -172,6 +175,7 @@ export default function EventDialog({
   creating = false,
   onCreated,
   notice = null,
+  photosEnabled = false,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [scope, setScope] = useState<RsvpScope>("single");
@@ -181,6 +185,8 @@ export default function EventDialog({
   // Edit mode (PRD 018, R3).
   const editor = useEventDraft(event, creating);
   const [editing, setEditing] = useState(creating);
+  // Started events only; uploads never close (PRD 021, R1.3, R1.4).
+  const showPhotos = photosEnabled && !creating && !editing && photosOpen(event.start);
   // A new form doesn't show problems until "Create event" (PRD 019, R2.6).
   const [showProblems, setShowProblems] = useState(!creating);
   const [saving, setSaving] = useState<"save" | "notify" | null>(null);
@@ -631,7 +637,7 @@ export default function EventDialog({
           />
         )}
 
-        {(event.htmlLink || event.discordThreadUrl) && (
+        {(event.htmlLink || event.discordThreadUrl || showPhotos) && (
           <p className="mc-dialog__links">
             {event.htmlLink && (
               <a href={event.htmlLink} target="_blank" rel="noopener noreferrer">
@@ -647,6 +653,14 @@ export default function EventDialog({
               >
                 <FaDiscord aria-hidden="true" /> Discuss on Discord
                 <span className="sr-only"> (opens in new tab)</span>
+              </a>
+            )}
+            {showPhotos && (
+              <a
+                className="mc-dialog__photos"
+                href={`/members/photos?${new URLSearchParams({ event: event.id })}`}
+              >
+                <FaCamera aria-hidden="true" /> Upload photos
               </a>
             )}
           </p>

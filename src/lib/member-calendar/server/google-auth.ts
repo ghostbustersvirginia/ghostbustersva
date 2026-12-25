@@ -142,7 +142,15 @@ async function fetchAccessToken(scopes: string[]): Promise<string> {
     (scopes.includes(SCOPES.calendar) ||
       scopes.includes(SCOPES.sheets) ||
       scopes.includes(SCOPES.driveFile));
-  const subject = delegated ? memberEnv.delegatedUser() : undefined;
+  return serviceAccountToken(scopes, delegated ? memberEnv.delegatedUser() : undefined);
+}
+
+/**
+ * An uncached token from the site's service account, as itself or (with
+ * `subject`) through domain-wide delegation. Exported for probes that test
+ * which Google APIs a service account can use (PRD 021 phase 0).
+ */
+export async function serviceAccountToken(scopes: string[], subject?: string): Promise<string> {
   const rawKey = memberEnv.serviceAccountKey();
 
   if (rawKey) {

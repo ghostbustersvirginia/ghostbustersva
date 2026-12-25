@@ -187,6 +187,7 @@ export default function MemberCalendarApp() {
         onAuthError={handleAuthError}
         canEditEvents={session.user.canEditEvents}
         canEditEventImages={session.user.canEditEventImages}
+        photosEnabled={session.photos ?? false}
         toolbarEnd={userMenuSlot ? undefined : userMenu}
       />
     </div>

@@ -99,6 +99,22 @@ export const memberEnv = {
   eventEditorsGroup: () => read("GBVA_EVENT_EDITORS_GROUP") ?? memberEnv.organizersGroup(),
   /** The shared Drive folder hero images are uploaded to. Image editing is off without it. */
   eventImagesFolderId: () => read("EVENT_IMAGES_FOLDER_ID"),
+  /* Event photo uploads (PRD 021, docs/PHOTOS_SETUP.md). Off unless the first four are set. */
+  photosClientId: () => read("GOOGLE_PHOTOS_CLIENT_ID"),
+  photosClientSecret: () => read("GOOGLE_PHOTOS_CLIENT_SECRET"),
+  /** calendar-automation@'s refresh token, appendonly scope only (`npm run setup:photos`). */
+  photosRefreshToken: () => read("GOOGLE_PHOTOS_REFRESH_TOKEN"),
+  /** An album the app created; hand-made albums don't accept uploads. */
+  photosAlbumId: () => read("GOOGLE_PHOTOS_ALBUM_ID"),
+  /** Optional share link, shown after uploads. */
+  photosAlbumUrl: () => read("GOOGLE_PHOTOS_ALBUM_URL"),
+  photosEnabled: (): boolean =>
+    Boolean(
+      memberEnv.photosClientId() &&
+      memberEnv.photosClientSecret() &&
+      memberEnv.photosRefreshToken() &&
+      memberEnv.photosAlbumId(),
+    ),
   siteOrigin: (): string => {
     // import.meta.env only exists under Astro/Vite, not in scripts run by plain Node.
     const site = read("SITE_URL") ?? import.meta.env?.SITE ?? "";

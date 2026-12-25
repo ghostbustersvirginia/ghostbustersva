@@ -95,6 +95,8 @@ export type SessionState =
       discord: DiscordLinkState;
       /** Officers only: whether "Update Discord Calendar" is available (PRD 016, R4.1). */
       calendarBoard?: boolean;
+      /** Photo uploads are set up: started events link to the upload page (PRD 021, R1.5). */
+      photos?: boolean;
     };
 
 export interface EventsResponse {

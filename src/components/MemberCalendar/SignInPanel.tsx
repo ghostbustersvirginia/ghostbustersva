@@ -6,10 +6,20 @@ interface Props {
   onCredential: (credential: string) => void;
   busy: boolean;
   error: string | null;
+  /** What signing in opens; the calendar's text by default. */
+  intro?: string;
 }
 
 /** Signed-out state: explanation + "Sign in with Google" (PRD 008, R1.1). */
-export default function SignInPanel({ clientId, onCredential, busy, error }: Props) {
+const CALENDAR_INTRO = "The member calendar shows every GBVA event and lets you RSVP.";
+
+export default function SignInPanel({
+  clientId,
+  onCredential,
+  busy,
+  error,
+  intro = CALENDAR_INTRO,
+}: Props) {
   const buttonRef = useRef<HTMLDivElement>(null);
   const callbackRef = useRef(onCredential);
   callbackRef.current = onCredential;
@@ -50,8 +60,7 @@ export default function SignInPanel({ clientId, onCredential, busy, error }: Pro
     <div className="mc-panel mc-signin">
       <h2 className="mc-panel__title">Members only</h2>
       <p className="mc-panel__text">
-        The member calendar shows every GBVA event and lets you RSVP. Sign in with the Google
-        account that's on the GBVA member list.
+        {intro} Sign in with the Google account that's on the GBVA member list.
       </p>
       {clientId ? (
         <div ref={buttonRef} className="mc-signin__button" aria-busy={busy} />
