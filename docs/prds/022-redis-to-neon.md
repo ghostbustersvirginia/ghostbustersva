@@ -1,6 +1,6 @@
 # PRD 022: Move Lasting Records from Redis to Neon
 
-**Status:** in-progress (phases 1–2 code done; production backfills pending)
+**Status:** in-progress (phases 1–3 code done; production cutover pending)
 **Author:** Jonathan Cook
 **Date:** 2026-12-25
 
@@ -197,19 +197,40 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
 
 ### R5. Discord message records (phase 3)
 
-1. **`discord_threads`**: `series_key` (primary key), `thread_id` (unique), `url`,
-   `created_at`, `message_id`, `content_hash`, `event_signature`, `cancelled_posted`
-   (default false), `updated_at`.
-2. **`discord_thread_days`**: `event_id` (primary key), `series_key` (references
-   `discord_threads`, cascade delete). This replaces `ThreadRecord.days` and the
-   `discord-thread-group:*` pointers. Looking up a day's thread joins the two tables.
+1. **`discord_threads`**: `series_key` (primary key), `thread_id`, `url`, `created_at`,
+   `message_id`, `content_hash`, `event_signature`, `cancelled_posted` (default false),
+   `days` (text[]), `updated_at`.
+   - `thread_id` is **not** unique: two keys can name one thread, such as an Apollo
+     thread set by PRD 015.
+   - `updateThreadRecord` is one conditional `update … where series_key and thread_id`,
+     so a late write can't land on a replacement thread. Redis used read-then-write.
+2. **`discord_thread_pointers`**: `event_id` (primary key), `target_key`, with **no**
+   foreign key. `days` stays a column on the record.
+   - The planned `discord_thread_days` table, with a cascading foreign key, would have
+     changed PRD 017's behaviour. A merge points a day at a key that itself points on
+     (followed up to 3 hops), and pointers outlive a forgotten record. A cascade would
+     silently drop those chains, so this is a faithful port of the Redis pointers.
 3. **`discord_calendar_board`**: one row, `id` fixed at 1 by a check constraint,
    holding `channel_id` and `messages` (jsonb array of `{id, hash}`), plus `updated_at`.
 4. Locks stay in Redis. Code that writes thread records still takes the Redis lock first,
-   then writes to Neon.
+   then writes to Neon. Thread creation, the multi-day sweep and the board need both.
+   Without either, they do nothing (the board reports "disabled"), as they did
+   without Redis.
 5. If Neon fails, thread code acts as it does today when Redis fails: it treats the record
    as missing and logs a warning. A Neon outage while an event changes could therefore
    create a second thread for a series (see Risks).
+6. **Redis fallback until the cutover.** A missing thread record makes the next RSVP
+   create a **duplicate thread**, and a missing board record makes the board post again.
+   So unlike phases 1–2, this group can't wait for the backfill.
+   - Until the keys are deleted (R6.4), a record, pointer or board record that Neon
+     lacks is read from the old Redis key and copied into Neon (`readRecords`,
+     `readPointers`, `readBoard`). The deploy is safe on its own, and the backfill just
+     finishes the copy.
+   - Neon wins from then on.
+   - `forgetThreadRecord` also deletes the Redis copy (when it names the same thread), or
+     the fallback would bring it back.
+   - While Redis keys remain, reads of keys with no record make a second round trip, to
+     Redis. That's the same cost as before.
 
 ### R6. Backfill and cutover (phases 1–3)
 
@@ -278,6 +299,14 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
     skipped. A second run inserted nothing.
   - The late-changes CSV was byte-for-byte the same from Redis and from Neon.
   - Photo entries and totals matched.
+- **After the cutover** (all groups' Redis keys deleted): remove the fallbacks and the
+  Redis clean-up. That's `forgetInRedis` in `discord-store.ts`, the Redis parts of
+  `readRecords`, `readPointers` and `forgetThreadRecord` in `discord-threads.ts`, and
+  `readBoard`'s fallback in `discord-calendar-board.ts`.
+- Phase 3 check on `dev-cookie` (2026-12-25):
+  - The `discord-threads` backfill copied 22 thread records, 6 pointers and the board
+    record, with nothing skipped. A second run inserted nothing.
+  - Every record, pointer and the board matched Redis field for field.
 - Phase 2 check on `dev-cookie` (2026-12-25):
   - The `discord-links` backfill copied 6 links and 98 series subscriptions (26
     members), with nothing skipped. A second run inserted nothing.

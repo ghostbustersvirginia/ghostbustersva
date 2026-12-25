@@ -10,7 +10,15 @@ import type { PhotoUploadLogEntry } from "../member-calendar/photos";
 import type { EventEditAuditEntry } from "../member-calendar/server/event-edit";
 import type { LateChangeRecord } from "../member-calendar/server/records";
 import type { Db } from "./client";
+import { parseBoardRecord } from "../member-calendar/server/discord-calendar-board";
+import { parseRecord as parseThreadRecord } from "../member-calendar/server/discord-threads";
 import { insertDiscordLinkIfAbsent, insertMemberSeries } from "./discord-links";
+import {
+  insertBoardIfAbsent,
+  insertPointersIfAbsent,
+  insertThreadsIfAbsent,
+  type ThreadRow,
+} from "./discord-threads";
 import { insertEventEdits, insertLateChanges, insertPhotoUpload } from "./logs";
 
 /** The few Redis calls the backfill needs; @upstash/redis's client fits. */
@@ -25,8 +33,8 @@ export interface BackfillRedis {
   del(...keys: string[]): Promise<number>;
 }
 
-export type BackfillGroup = "logs" | "discord-links";
-export const BACKFILL_GROUPS: BackfillGroup[] = ["logs", "discord-links"];
+export type BackfillGroup = "logs" | "discord-links" | "discord-threads";
+export const BACKFILL_GROUPS: BackfillGroup[] = ["logs", "discord-links", "discord-threads"];
 
 export interface TableReport {
   table: string;
@@ -293,6 +301,95 @@ async function backfillDiscordLinks(
   return { tables, copiedKeys };
 }
 
+/* --- Discord message records (R5) ----------------------------------------- */
+
+const THREAD_PREFIX = "discord-thread:";
+const POINTER_PREFIX = "discord-thread-group:";
+const BOARD_KEY = "discord-calendar-board";
+
+async function readKeyed<T>(
+  redis: BackfillRedis,
+  keys: string[],
+  parseValue: (v: unknown) => T | null,
+  reason: string,
+): Promise<Checked<T>[]> {
+  const lists: Checked<T>[] = [];
+  for (const key of keys) {
+    const value = parseValue(await redis.get(key));
+    lists.push(
+      value === null
+        ? { key, good: [], skipped: [{ key, reason }] }
+        : { key, good: [value], skipped: [] },
+    );
+  }
+  return lists;
+}
+
+/**
+ * Thread records, multi-day pointers and the board record. Never overwrites
+ * Neon: since the switch, the site writes there, and reads copy anything still
+ * only in Redis (R5.6), so the backfill just finishes the job.
+ */
+async function backfillDiscordThreads(
+  redis: BackfillRedis,
+  db: Db,
+  apply: boolean,
+): Promise<BackfillReport> {
+  const threads = await readKeyed(
+    redis,
+    await scanKeys(redis, `${THREAD_PREFIX}*`),
+    parseThreadRecord,
+    "not a thread record",
+  );
+  const pointers = await readKeyed(
+    redis,
+    await scanKeys(redis, `${POINTER_PREFIX}*`),
+    (v) => (typeof v === "string" && v ? v : null),
+    "empty pointer",
+  );
+  const boards = await readKeyed(
+    redis,
+    await scanKeys(redis, BOARD_KEY),
+    parseBoardRecord,
+    "not a board record",
+  );
+
+  let threadInserted = 0;
+  let pointerInserted = 0;
+  let boardInserted = 0;
+  if (apply) {
+    const rows = threads.flatMap((list) =>
+      list.good.map((record): [string, ThreadRow] => [
+        list.key.slice(THREAD_PREFIX.length),
+        record,
+      ]),
+    );
+    threadInserted = await insertChunks(rows, (chunk) => insertThreadsIfAbsent(db, chunk));
+    const pairs = pointers.flatMap((list) =>
+      list.good.map((target): [string, string] => [list.key.slice(POINTER_PREFIX.length), target]),
+    );
+    pointerInserted = await insertChunks(pairs, (chunk) => insertPointersIfAbsent(db, chunk));
+    for (const list of boards) {
+      for (const board of list.good) if (await insertBoardIfAbsent(db, board)) boardInserted++;
+    }
+  }
+
+  const tables = [
+    tableReport("discord_threads", threads, threadInserted),
+    tableReport("discord_thread_pointers", pointers, pointerInserted),
+    tableReport("discord_calendar_board", boards, boardInserted),
+  ];
+  if (!apply) {
+    for (const table of tables) table.alreadyThere = 0;
+    return { tables, copiedKeys: [] };
+  }
+  const complete = (list: Checked<unknown>) => list.skipped.length === 0;
+  const copiedKeys = [threads, pointers, boards].flatMap((lists) =>
+    lists.filter(complete).map((list) => list.key),
+  );
+  return { tables, copiedKeys };
+}
+
 export async function backfill(
   group: BackfillGroup,
   redis: BackfillRedis,
@@ -304,6 +401,8 @@ export async function backfill(
       return backfillLogs(redis, db, apply);
     case "discord-links":
       return backfillDiscordLinks(redis, db, apply);
+    case "discord-threads":
+      return backfillDiscordThreads(redis, db, apply);
   }
 }
 

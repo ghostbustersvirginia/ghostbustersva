@@ -103,6 +103,9 @@ Each phase moves a group of records out of Redis (PRD 022, R6):
 
 - `logs`: event edits, late RSVP changes and photo uploads (phase 1).
 - `discord-links`: Discord account links and series subscriptions (phase 2).
+- `discord-threads`: Discord thread records, multi-day pointers and the calendar board
+  record (phase 3). The site copies these from Redis as it reads them, so this group
+  is safe before its backfill runs.
 
 The examples use `logs`; any group works the same way.
 

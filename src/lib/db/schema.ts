@@ -11,6 +11,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -128,4 +129,52 @@ export const memberSeries = pgTable(
     addedAt: at("added_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ name: "member_series_pkey", columns: [t.memberEmail, t.seriesKey] })],
+);
+
+/* --- Phase 3: Discord message records (R5) -------------------------------- */
+
+/**
+ * The Discord thread for a series (PRD 010, R2; PRD 014; PRD 017), keyed by the
+ * series key, or by the owning day of a multi-day event. Two keys can name the
+ * same thread (an Apollo thread, PRD 015), so thread_id isn't unique.
+ */
+export const discordThreads = pgTable("discord_threads", {
+  seriesKey: text("series_key").primaryKey(),
+  threadId: text("thread_id").notNull(),
+  url: text("url").notNull(),
+  createdAt: at("created_at").notNull(),
+  /** The starter message (PRD 014, R2). */
+  messageId: text("message_id"),
+  /** SHA-256 of the last summary written (PRD 014, R3.4). */
+  contentHash: text("content_hash"),
+  /** Title, start, end and location last announced (PRD 014, R5.1). */
+  eventSignature: text("event_signature"),
+  /** Whether the cancellation notice was posted (PRD 014, R5.3). */
+  cancelledPosted: boolean("cancelled_posted").notNull().default(false),
+  /** Event IDs of every day of a multi-day event, owner included (PRD 017, R2). */
+  days: text("days").array(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
+/**
+ * Multi-day pointers (PRD 017, R2.2): a day's event ID to the key whose record
+ * holds its thread. No foreign key on purpose: a merge can leave a pointer at a
+ * key that itself points on, and pointers outlive a forgotten record (R6).
+ */
+export const discordThreadPointers = pgTable("discord_thread_pointers", {
+  eventId: text("event_id").primaryKey(),
+  targetKey: text("target_key").notNull(),
+});
+
+/** The calendar board's three messages (PRD 016): one row, id fixed at 1. */
+export const discordCalendarBoard = pgTable(
+  "discord_calendar_board",
+  {
+    id: integer("id").primaryKey().default(1),
+    channelId: text("channel_id").notNull(),
+    /** In order: `{ id, hash }` per message. */
+    messages: jsonb("messages").$type<{ id: string; hash: string }[]>().notNull(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("discord_calendar_board_single_row", sql`${t.id} = 1`)],
 );

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb, type TestDb } from "./helpers/test-db";
 
 const sets = vi.hoisted(() => new Map<string, Set<string>>());
 const kv = vi.hoisted(() => new Map<string, string>());
@@ -42,6 +43,7 @@ vi.mock("../src/lib/member-calendar/server/store", () => ({ getRedis: () => fake
 
 const enabled = vi.hoisted(() => ({ value: true }));
 vi.mock("../src/lib/member-calendar/server/env", () => ({
+  readEnv: () => undefined,
   memberEnv: {
     discordEnabled: () => enabled.value,
     calendarId: () => "cal@group.calendar.google.com",
@@ -82,6 +84,15 @@ const CAL = "cal@group.calendar.google.com";
 const NOW = Date.parse("2026-12-01T12:00:00-05:00");
 
 // Pin the clock: the fixtures are December 2026 events (fake timers in some tests reset it).
+// Thread records, pointers and the board record live in Neon (PRD 022, R5).
+let pg: TestDb;
+beforeEach(async () => {
+  pg = await createTestDb();
+});
+afterEach(async () => {
+  await pg.close();
+});
+
 beforeEach(() => vi.setSystemTime(NOW));
 afterEach(() => vi.useRealTimers());
 

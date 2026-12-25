@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backfill, deleteCopiedKeys, type BackfillRedis } from "../src/lib/db/backfill";
 import { findDiscordLink, listMemberSeries, upsertDiscordLink } from "../src/lib/db/discord-links";
+import {
+  saveBoard,
+  selectBoard,
+  selectPointers,
+  selectThreads,
+  upsertThread,
+} from "../src/lib/db/discord-threads";
 import { readLateChanges, readPhotoUploads, readPhotoUploadTotal } from "../src/lib/db/logs";
 import { eventEdits } from "../src/lib/db/schema";
 import { createTestDb, type TestDb } from "./helpers/test-db";
@@ -222,5 +229,64 @@ describe("backfill discord-links (PRD 022, R4, R6)", () => {
       [3, 0],
     ]);
     expect(await findDiscordLink(testDb.db, "a@gmail.com")).toBeNull();
+  });
+});
+
+describe("backfill discord-threads (PRD 022, R5, R6)", () => {
+  const record = (threadId: string, extra: object = {}) => ({
+    threadId,
+    url: `https://discord.com/channels/1/${threadId}`,
+    createdAt: 1_700_000_000_000,
+    ...extra,
+  });
+
+  function threaded() {
+    return fakeRedis({
+      "discord-thread:sat1": record("t-1", { messageId: "m-1", days: ["sat1", "sun1"] }),
+      "discord-thread:evt": JSON.stringify(record("t-2", { cancelledPosted: true })),
+      "discord-thread:bad": { url: "no thread id" },
+      // Locks share the prefix but aren't records.
+      "discord-thread-lock:evt": "owner",
+      "discord-thread-group:sun1": "sat1",
+      "discord-calendar-board": { channelId: "c1", messages: [{ id: "1", hash: "h" }] },
+      "discord-calendar-board-lock": "owner",
+    });
+  }
+
+  it("copies records, pointers and the board, then a second run inserts nothing", async () => {
+    const redis = threaded();
+    const first = await backfill("discord-threads", redis, testDb.db, { apply: true });
+    expect(first.tables.map((t) => [t.table, t.read, t.inserted, t.skipped.length])).toEqual([
+      ["discord_threads", 3, 2, 1],
+      ["discord_thread_pointers", 1, 1, 0],
+      ["discord_calendar_board", 1, 1, 0],
+    ]);
+    expect((await selectThreads(testDb.db, ["sat1"])).get("sat1")).toEqual(
+      record("t-1", { messageId: "m-1", days: ["sat1", "sun1"] }),
+    );
+    expect((await selectPointers(testDb.db, ["sun1"])).get("sun1")).toBe("sat1");
+    expect((await selectBoard(testDb.db))?.channelId).toBe("c1");
+
+    const second = await backfill("discord-threads", redis, testDb.db, { apply: true });
+    expect(second.tables.map((t) => [t.inserted, t.alreadyThere])).toEqual([
+      [0, 2],
+      [0, 1],
+      [0, 1],
+    ]);
+    // The bad record stays; locks are never touched.
+    expect(second.copiedKeys.sort()).toEqual([
+      "discord-calendar-board",
+      "discord-thread-group:sun1",
+      "discord-thread:evt",
+      "discord-thread:sat1",
+    ]);
+  });
+
+  it("never overwrites what the site wrote to Neon since the switch", async () => {
+    await upsertThread(testDb.db, "sat1", record("t-new"));
+    await saveBoard(testDb.db, { channelId: "c2", messages: [] });
+    await backfill("discord-threads", threaded(), testDb.db, { apply: true });
+    expect((await selectThreads(testDb.db, ["sat1"])).get("sat1")?.threadId).toBe("t-new");
+    expect((await selectBoard(testDb.db))?.channelId).toBe("c2");
   });
 });

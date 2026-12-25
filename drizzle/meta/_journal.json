@@ -15,6 +15,13 @@
       "when": 1798225017934,
       "tag": "0001_discord_links",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798225571393,
+      "tag": "0002_discord_threads",
+      "breakpoints": true
     }
   ]
 }
