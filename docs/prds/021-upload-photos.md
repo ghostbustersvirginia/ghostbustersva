@@ -219,7 +219,7 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
 - Run `npm run setup:photos -- --create-album "GBVA Event Photos"` and store the outputs.
 - Optional: in Google Photos, as calendar-automation@, share the album and set
   `GOOGLE_PHOTOS_ALBUM_URL`.
-- Write `docs/PHOTOS_SETUP.md` with these steps.
+- Full checklist: `docs/PHOTOS_SETUP.md`.
 
 ## Acceptance Criteria
 
