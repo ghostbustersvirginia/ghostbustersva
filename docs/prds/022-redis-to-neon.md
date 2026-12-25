@@ -1,6 +1,6 @@
 # PRD 022: Move Lasting Records from Redis to Neon
 
-**Status:** draft
+**Status:** in-progress (phase 0 done)
 **Author:** Jonathan Cook
 **Date:** 2026-12-25
 
@@ -88,10 +88,17 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
 
 ### R1. Provisioning and environments
 
-1. Install Neon from the Vercel Marketplace on `gbva/gbva-site`. It sets `DATABASE_URL`
-   (pooled) and `DATABASE_URL_UNPOOLED` for each environment.
+1. Install Neon from the Vercel Marketplace on `gbva/gbva-site`, connected to
+   **Production only**. It sets `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED`, plus
+   `POSTGRES_*`, `PG*` and `NEON_*` variables the site doesn't use.
+   - **Done:** resource `gbva-db`, Neon project `icy-morning-48879631`, region
+     `aws-us-east-1` (next to the `iad1` functions), Neon Auth off.
 2. Production uses the Neon `main` branch. Every preview deployment shares one `preview`
-   branch, made from `main`. Turn off the integration's per-preview branches.
+   branch, made from `main`, with no per-preview branches.
+   - Preview's `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are set by hand, as Secrets, to
+     the `preview` branch.
+   - **Done.** An earlier install connected Preview too, so previews would have migrated
+     production. It was deleted and recreated this way.
 3. Local dev uses a personal `dev-<name>` branch. Its URL goes in `.env.local`, never in a
    committed file. `.env.example` lists both variables, blank.
 4. `docs/NEON_SETUP.md` gives the setup steps, like `docs/PHOTOS_SETUP.md`.
@@ -105,13 +112,28 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
 3. `src/lib/db/client.ts` exports `getDb()`. It returns `null` when `DATABASE_URL` is
    missing, the same way `getRedis()` works. Read the URL through `readEnv`, so it works
    with `astro:env` and in scripts.
-4. Migrations run in the Vercel build (`drizzle-kit migrate` against
-   `DATABASE_URL_UNPOOLED`) before `astro build`, in production and preview. Because
+4. Migrations run in the Vercel build before `astro build`, in production and preview:
+   `vercel.json` sets `buildCommand` to `npm run db:migrate && npm run build`.
+   - `scripts/db-migrate.mjs` applies `drizzle/` with Drizzle's Neon HTTP migrator, using
+     `DATABASE_URL_UNPOOLED` (or `DATABASE_URL`).
+   - It skips when there's no URL or no migrations yet, and a failed migration fails the
+     build.
+   - It's plain JavaScript, so the build doesn't depend on Node's TypeScript support.
+
+   Because
    previews share one branch, every migration must be **additive** (new tables, nullable
    or defaulted columns). A breaking change takes two releases: add, then remove.
+
 5. Tests make a fresh PGlite database per file, apply the same migrations, and pass it to
    the code through a test hook in `client.ts`. No test touches the network.
-6. Add npm scripts: `db:generate`, `db:migrate`, `db:studio`.
+   `createTestDb()` in `tests/helpers/test-db.ts` does this, and `setDbForTests()` is the
+   hook.
+6. Add npm scripts: `db:generate`, `db:migrate`, `db:studio`. The last two load
+   `.env.local`.
+7. The shared `Db` type covers both Neon and PGlite, so raw `db.execute()` results are
+   untyped. Use the query builder, or type the rows where raw SQL is needed.
+8. Neon's HTTP driver has no interactive transactions. Use `db.batch()` where several
+   writes must succeed or fail together.
 
 ### R3. Logs (phase 1)
 
@@ -224,7 +246,8 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
   (`appendEventEdit`, `readLateChanges`, `getDiscordLink`, …), so callers don't change.
   Move the Neon code to `src/lib/db/` and have those functions call it.
 - `@neondatabase/serverless` over HTTP needs no connection pool, which suits Vercel
-  Functions. Use its `transaction()` where several writes must succeed or fail together,
-  such as replacing a thread's days.
+  Functions. Where several writes must succeed or fail together, such as replacing a
+  thread's days, use `db.batch()`. Drizzle's `db.transaction()` doesn't work on the HTTP
+  driver (R2.8).
 - PGlite is real Postgres compiled to WASM, so constraint and conflict behaviour in
   tests matches Neon.

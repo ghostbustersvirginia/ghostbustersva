@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run db:migrate && npm run build",
   "crons": [
     { "path": "/api/cron/renew-watch", "schedule": "0 9 * * *" },
     { "path": "/api/cron/discord-calendar", "schedule": "0 10 * * *" }
