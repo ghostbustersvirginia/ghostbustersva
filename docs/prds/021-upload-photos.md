@@ -121,6 +121,13 @@ delete anything. Members are trusted, and the token goes only to signed-in membe
    the reason.
 4. Each photo shows a thumbnail (when the browser can render it; HEIC may show a
    placeholder) and can be removed before uploading.
+   - Before any photos are chosen, a full-width drop zone holds **Choose photos** and
+     the accepted types and limits.
+   - Once photos are chosen, that zone moves into the grid as its last tile: **Add
+     more** (or **Choose photos** after a finished batch) and how many more fit, such
+     as "or drop them here · 48 more, 50 MB each". The tile goes away at 50 photos.
+   - The whole grid accepts drops, including onto a photo's card, and shows a dashed
+     outline while photos are dragged over it.
 5. One optional **note** field, up to 500 characters, applies to the whole batch.
 6. The description saved on each photo is:
 
