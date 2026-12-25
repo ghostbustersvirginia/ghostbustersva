@@ -68,8 +68,6 @@ export const memberEnv = {
   membershipTtlMinutes: () => minutes("MEMBERSHIP_TTL_MINUTES", 12 * 60),
   /** Late-change window before an event's start (default 120 minutes). */
   lateChangeWindowMinutes: () => minutes("LATE_CHANGE_WINDOW_MINUTES", 120),
-  /** Late-change record retention in days (default 2 years). */
-  lateChangeRetentionDays: () => minutes("LATE_CHANGE_RETENTION_DAYS", 730),
   /* Discord (PRD 010). All optional: the integration is off unless every one is set. */
   discordClientId: () => read("DISCORD_CLIENT_ID"),
   discordClientSecret: () => read("DISCORD_CLIENT_SECRET"),

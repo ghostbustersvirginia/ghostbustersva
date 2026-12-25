@@ -1,6 +1,7 @@
 /**
  * Late RSVP-change export for officers (PRD 008, R7.6).
- *  GET ?from=YYYY-MM-DD&to=YYYY-MM-DD (both optional; filters on change time)
+ *  GET ?from=YYYY-MM-DD&to=YYYY-MM-DD (both optional; filters on change time).
+ *  Without `from`, the last two years. Records are kept for good (PRD 022, R3).
  */
 import type { APIRoute } from "astro";
 import { apiError, requireMember, serverError } from "../../../lib/member-calendar/server/http";
@@ -31,12 +32,7 @@ export const GET: APIRoute = async ({ request, url }) => {
     const to = parseDay(url.searchParams.get("to"), true) ?? now;
     if (to < from) return apiError("invalid_range", 400);
 
-    const records = (await readLateChanges(from.getUTCFullYear(), to.getUTCFullYear())).filter(
-      (r) => {
-        const t = new Date(r.changedAt).getTime();
-        return t >= from.getTime() && t <= to.getTime();
-      },
-    );
+    const records = await readLateChanges(from, to);
 
     const headers = new Headers({
       "Content-Type": "text/csv; charset=utf-8",

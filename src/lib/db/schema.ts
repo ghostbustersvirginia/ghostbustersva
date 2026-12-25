@@ -2,8 +2,104 @@
  * Neon Postgres schema (PRD 022). drizzle-kit reads this file to generate the
  * migrations in /drizzle; never push it to a database directly (R2.2).
  *
- * Tables arrive with each phase: logs (R3), Discord links and series (R4),
- * Discord message records (R5). Every migration must be additive, because all
- * previews share one Neon branch (R2.4).
+ * Every migration must be additive, because all previews share one Neon branch
+ * (R2.4). Emails are stored normalized (lowercase, trimmed).
  */
-export {};
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+} from "drizzle-orm/pg-core";
+
+const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+
+/* --- Phase 1: logs (R3) --------------------------------------------------- */
+
+/** Event edits and creations (PRD 018, R4.12; PRD 019, R4.5): field names, never values. */
+export const eventEdits = pgTable(
+  "event_edits",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    at: at("at").notNull(),
+    action: text("action").notNull(),
+    editorEmail: text("editor_email").notNull(),
+    eventId: text("event_id").notNull(),
+    scope: text("scope").notNull(),
+    fields: text("fields").array().notNull(),
+    notified: boolean("notified").notNull(),
+  },
+  (t) => [
+    unique("event_edits_entry_key").on(t.at, t.editorEmail, t.eventId),
+    index("event_edits_event_idx").on(t.eventId, t.at),
+    index("event_edits_editor_idx").on(t.editorEmail, t.at),
+    check("event_edits_action_check", sql`${t.action} in ('edit', 'create')`),
+  ],
+);
+
+/** RSVP changes made close to an event's start (PRD 008, R7). */
+export const lateRsvpChanges = pgTable(
+  "late_rsvp_changes",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    eventId: text("event_id").notNull(),
+    eventTitle: text("event_title").notNull(),
+    rawTitle: text("raw_title").notNull(),
+    chapter: text("chapter"),
+    /** A date for all-day events, otherwise a date-time, as Google gives it. */
+    eventStart: text("event_start").notNull(),
+    memberEmail: text("member_email").notNull(),
+    memberName: text("member_name").notNull(),
+    previousStatus: text("previous_status").notNull(),
+    newStatus: text("new_status").notNull(),
+    changedAt: at("changed_at").notNull(),
+    minutesBeforeStart: integer("minutes_before_start").notNull(),
+    source: text("source").notNull(),
+  },
+  (t) => [
+    unique("late_rsvp_changes_entry_key").on(t.eventId, t.memberEmail, t.changedAt, t.newStatus),
+    index("late_rsvp_changes_changed_idx").on(t.changedAt),
+    check("late_rsvp_changes_source_check", sql`${t.source} in ('site', 'google')`),
+  ],
+);
+
+/** One row per batch of photos a member added to the album (PRD 021, R6). */
+export const photoUploads = pgTable(
+  "photo_uploads",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    eventId: text("event_id").notNull(),
+    at: at("at").notNull(),
+    memberEmail: text("member_email").notNull(),
+    memberName: text("member_name").notNull(),
+    note: text("note").notNull().default(""),
+    /** Photos in the batch that Google refused. */
+    failed: integer("failed").notNull().default(0),
+  },
+  (t) => [
+    unique("photo_uploads_entry_key").on(t.eventId, t.memberEmail, t.at),
+    index("photo_uploads_event_idx").on(t.eventId, t.at, t.id),
+  ],
+);
+
+/** The photos in a batch, in the order they were added. */
+export const photoUploadItems = pgTable(
+  "photo_upload_items",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    uploadId: integer("upload_id")
+      .notNull()
+      .references(() => photoUploads.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    fileName: text("file_name").notNull(),
+    mediaItemId: text("media_item_id").notNull().unique("photo_upload_items_media_item_key"),
+    productUrl: text("product_url").notNull(),
+    caption: text("caption"),
+  },
+  (t) => [index("photo_upload_items_upload_idx").on(t.uploadId, t.position)],
+);

@@ -1,6 +1,6 @@
 # PRD 022: Move Lasting Records from Redis to Neon
 
-**Status:** in-progress (phase 0 done)
+**Status:** in-progress (phase 1 code done; production backfill pending)
 **Author:** Jonathan Cook
 **Date:** 2026-12-25
 
@@ -132,8 +132,10 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
    `.env.local`.
 7. The shared `Db` type covers both Neon and PGlite, so raw `db.execute()` results are
    untyped. Use the query builder, or type the rows where raw SQL is needed.
-8. Neon's HTTP driver has no interactive transactions. Use `db.batch()` where several
-   writes must succeed or fail together.
+8. Neon's HTTP driver has no interactive transactions, and PGlite has no `db.batch()`.
+   Where several writes must succeed or fail together, write them as **one statement**,
+   using data-modifying CTEs (`with … insert … returning`). This works the same on both,
+   as `insertPhotoUpload` does.
 
 ### R3. Logs (phase 1)
 
@@ -152,7 +154,11 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
    - The upload total becomes `count(*)` of items for the event, and the
      `photo-uploads-total` counter goes away.
    - `GET /api/photos/uploads` keeps its response shape. Entries come newest first and
-     are paged at 100 per page (`?before=<id>`), not capped at 500.
+     are paged at 100 per page (`?before=<id>`, with `nextBefore` in the response), not
+     capped at 500. The organizers' log has a "Show older uploads" button.
+   - "Newest first" means by upload time (`at`, then `id`), not by `id` alone. The
+     backfill gives old batches newer IDs than live ones written before it ran. The
+     `before` cursor compares `(at, id)`, and the index is `(event_id, at, id)`.
 4. Remove `LATE_CHANGE_RETENTION_DAYS` from `env.ts`, `.env.example` and the docs.
 5. Each table gets a unique key for the backfill (R6.3): `event_edits` on
    `(at, editor_email, event_id)`, `late_rsvp_changes` on
@@ -247,7 +253,13 @@ Each phase ships on its own: migration, code, backfill, switch, check, then Redi
   Move the Neon code to `src/lib/db/` and have those functions call it.
 - `@neondatabase/serverless` over HTTP needs no connection pool, which suits Vercel
   Functions. Where several writes must succeed or fail together, such as replacing a
-  thread's days, use `db.batch()`. Drizzle's `db.transaction()` doesn't work on the HTTP
-  driver (R2.8).
+  thread's days, use one statement with CTEs (R2.8).
+- `drizzle/meta/` is in `.prettierignore`, because drizzle-kit rewrites it on every
+  `db:generate`.
+- Phase 1 check on the `dev-cookie` branch (2026-12-25):
+  - The logs backfill copied 34 edits, 6 late changes and 2 photo batches, with nothing
+    skipped. A second run inserted nothing.
+  - The late-changes CSV was byte-for-byte the same from Redis and from Neon.
+  - Photo entries and totals matched.
 - PGlite is real Postgres compiled to WASM, so constraint and conflict behaviour in
   tests matches Neon.

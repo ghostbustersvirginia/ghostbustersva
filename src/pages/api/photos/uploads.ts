@@ -1,6 +1,9 @@
 /**
  * An event's photo upload log (PRD 021, R6.4, R6.5).
- *  GET ?event=<eventId> → PhotoUploadsResponse
+ *  GET ?event=<eventId>[&before=<id>] → PhotoUploadsResponse
+ *
+ * Entries come newest first, 100 at a time; `before` (the previous response's
+ * nextBefore) gives the next, older page (PRD 022, R3.3).
  *
  * Every member gets the total; organizers also get the entries, which hold
  * members' emails.
@@ -29,20 +32,27 @@ export const GET: APIRoute = async ({ request }) => {
   if (!check.ok) return check.response;
   const { session, setCookie } = check;
 
-  const eventId = new URL(request.url).searchParams.get("event")?.trim() ?? "";
-  if (!eventId || eventId.length > 1024) {
+  const params = new URL(request.url).searchParams;
+  const eventId = params.get("event")?.trim() ?? "";
+  const beforeParam = params.get("before");
+  const before = beforeParam === null ? undefined : Number(beforeParam);
+  if (
+    !eventId ||
+    eventId.length > 1024 ||
+    (before !== undefined && (!Number.isSafeInteger(before) || before < 1))
+  ) {
     return withCookie(apiError("invalid_request", 400), setCookie);
   }
 
-  const [total, entries] = await Promise.all([
+  const [total, page] = await Promise.all([
     readPhotoUploadTotal(eventId),
-    session.isOrganizer ? readPhotoUploads(eventId) : Promise.resolve(undefined),
+    session.isOrganizer ? readPhotoUploads(eventId, { before }) : Promise.resolve(undefined),
   ]);
   return withCookie(
     json({
       ok: true,
       total,
-      ...(entries ? { entries } : {}),
+      ...(page ? { entries: page.entries, nextBefore: page.nextBefore } : {}),
       albumUrl: memberEnv.photosAlbumUrl() ?? null,
     } satisfies PhotoUploadsResponse),
     setCookie,

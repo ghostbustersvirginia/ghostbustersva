@@ -97,6 +97,45 @@ Review every generated migration before committing it. Never use `drizzle-kit pu
 Tests never use Neon. `tests/helpers/test-db.ts` makes an in-memory PGlite database
 and applies the same migrations.
 
+## Copying Redis records (backfill)
+
+Each phase moves a group of records out of Redis (PRD 022, R6). Only `logs` exists so
+far.
+
+```sh
+npm run backfill:neon -- --group logs                  # dry run: reads and checks only
+npm run backfill:neon -- --group logs --apply          # copies; safe to repeat
+npm run backfill:neon -- --group logs --delete-redis   # copies, then deletes copied keys
+```
+
+It prints a table per Neon table: read, inserted, already there, and skipped (with the
+reason). A key is deleted only when every entry in it is in Neon, and only after you
+type `DELETE`.
+
+By default it uses `.env.local`. To copy into production, pull production's variables
+to a file and pass it. Its values win over `.env.local`:
+
+```sh
+vercel env pull .env.backfill.local --environment=production --yes
+npm run backfill:neon -- --group logs --apply --env-file .env.backfill.local
+rm .env.backfill.local
+```
+
+Preview's database URL is a Secret and doesn't pull. To fill the `preview` branch, set
+`DATABASE_URL` for that one command from the Neon CLI:
+
+```sh
+DATABASE_URL="$(npx neonctl connection-string preview --project-id icy-morning-48879631 --pooled)" \
+  npm run backfill:neon -- --group logs --apply
+```
+
+Cutover for each group:
+
+1. Merge, so the code writes only to Neon.
+2. Run `--apply` against production straight after the deploy.
+3. Run it again an hour later. It should insert nothing.
+4. After a week with no problems, run `--delete-redis`.
+
 ## Troubleshooting
 
 - **The build fails at `db:migrate`.** Read the migration error in the build log. The
