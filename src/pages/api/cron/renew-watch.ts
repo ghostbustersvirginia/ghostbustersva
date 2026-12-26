@@ -6,6 +6,7 @@ import type { APIRoute } from "astro";
 import { timingSafeEqual } from "node:crypto";
 import { memberEnv } from "../../../lib/member-calendar/server/env";
 import { json } from "../../../lib/member-calendar/server/http";
+import { syncPublicEvents } from "../../../lib/member-calendar/server/public-copy-service";
 import {
   renewWatchChannel,
   syncRecentEvents,
@@ -30,6 +31,14 @@ export const GET: APIRoute = async ({ request }) => {
   } catch (error) {
     console.error("[member-calendar] cron sync failed:", error);
     result.sync = "failed";
+  }
+  // The daily pass also reconciles copies outside the window (PRD 023, R5.4).
+  try {
+    const sync = await syncPublicEvents({ source: "sync", reconcile: true });
+    result.publicEvents = { writes: sync.writes, failed: sync.failed };
+  } catch (error) {
+    console.error("[public-events] cron sync failed:", error);
+    result.publicEvents = "failed";
   }
   try {
     result.channel = await renewWatchChannel();

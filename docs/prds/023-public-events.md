@@ -1,6 +1,6 @@
 # PRD 023: Public Events
 
-**Status:** in-progress (phases 0–2 done)
+**Status:** in-progress (phases 0–3 built; live check pending)
 **Author:** Jonathan Cook
 **Date:** 2026-12-26
 
@@ -113,6 +113,21 @@ that to the other days in the group (R4.5) and reports how many in `otherDaysUpd
 "Save and notify" sends no emails when only the public details changed, and says so.
 
 ### Phase 3: the copy sync, colour, images and log (R5, R6, R7, R8)
+
+`public-copy.ts` works out each copy and how a copy differs from it. `public-copy-service.ts`
+runs a pass:
+- It lists the private window with `showDeleted`, so cancellations show, and the public
+  calendar once.
+- It settles disagreeing day groups, then works through the units: one-off events, public
+  series with their occurrences, and lone public occurrences of series that aren't public.
+- It runs after site saves and creates, on each watch push, and in the daily cron, which
+  also reconciles copies outside the window. `npm run sync:public-events` runs a pass, with
+  `--apply`, `--from`, `--to` and `--reconcile`.
+- Passes hold their own lock (`public-events-sync-lock`) rather than the RSVP sync's, since
+  image copies can take longer than that lock's 20 seconds. Two passes still never overlap.
+- The probe confirmed that a PATCH with `colorId: null` clears an event's colour (R6.3).
+
+The log is migration `0003_public_event_changes`.
 
 ## Requirements
 
@@ -297,7 +312,7 @@ that to the other days in the group (R4.5) and reports how many in `otherDaysUpd
    - **Daily reconcile:** the cron also lists copies by `gbvaSourceEventId` and deletes
      those whose private event is no longer marked. It leaves copies of cancelled events
      alone (R5.5).
-   - Runs hold the existing sync lock, so two never overlap.
+   - Runs hold a lock of their own, so two never overlap.
 5. **Unmarked, cancelled or deleted:**
    - **Unmarked** (the toggle turned off, or `#public` removed): the copy is deleted.
    - **Cancelled or deleted** (Google reports both as `status: cancelled`): the copy stays,
@@ -341,7 +356,9 @@ that to the other days in the group (R4.5) and reports how many in `otherDaysUpd
 2. **Enforced:** a marked event with another colour is set back on the next sync, so the
    colour always means public in Google Calendar.
 3. **Unmarked:** the colour is cleared, back to the calendar's default, but only if it's
-   still the public colour. A colour someone chose after unmarking is left alone.
+   still the public colour, and only when the event stops being public: when its copy is
+   deleted, or a site save unmarks it. A colour someone chose after unmarking is left
+   alone, and so is Sage chosen by hand for an event that was never public.
 4. **The site's own saves** set or clear the colour in the same PATCH as the description,
    so the change shows straight away. That PATCH sends only `colorId` beyond the edited
    fields, never `attendees` (PRD 018).

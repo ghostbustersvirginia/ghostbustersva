@@ -87,7 +87,9 @@ function createdMessage(result: EventCreateResponse): DialogMessage {
   const n = result.days.length;
   return {
     kind: "ok",
-    text: n > 1 ? `Event created: ${n} events, one for each day.` : "Event created.",
+    text:
+      (n > 1 ? `Event created: ${n} events, one for each day.` : "Event created.") +
+      (result.publicCopy === "failed" ? " The public copy will catch up shortly." : ""),
   };
 }
 
@@ -101,7 +103,7 @@ function plannedDayLabels(draft: Parameters<typeof draftWhen>[0]): string[] | nu
   return days.map((day) => day.title.slice(title.length).trim());
 }
 
-/** Shown after a save (PRD 018, R3.9, R4.6, R5.2). */
+/** Shown after a save (PRD 018, R3.9, R4.6, R5.2; PRD 023, R5.9). */
 function savedMessage(result: EventEditResponse): { kind: "ok" | "error"; text: string } {
   if (result.rsvpRestore === "failed") {
     return {
@@ -117,13 +119,15 @@ function savedMessage(result: EventEditResponse): { kind: "ok" | "error"; text: 
     };
   }
   if (notified.problem) return { kind: "error", text: `Saved.${notified.text}` };
+  // The copy is retried by the next sync (PRD 023, R5.9).
+  const copy = result.publicCopy === "failed" ? " The public copy will catch up shortly." : "";
   const n = result.replacedOverrides;
   return {
     kind: "ok",
     text:
       n > 0
-        ? `Saved. ${n} ${n === 1 ? "event" : "events"} in the series had ${n === 1 ? "its" : "their"} own values, now replaced.${notified.text}`
-        : `Saved.${notified.text}`,
+        ? `Saved. ${n} ${n === 1 ? "event" : "events"} in the series had ${n === 1 ? "its" : "their"} own values, now replaced.${copy}${notified.text}`
+        : `Saved.${copy}${notified.text}`,
   };
 }
 

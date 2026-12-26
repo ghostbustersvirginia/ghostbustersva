@@ -177,6 +177,8 @@ export interface EventEditResponse {
   replacedOverrides: number;
   /** Other days of a multi-day event given the same public settings (PRD 023, R4.5). */
   otherDaysUpdated: number;
+  /** "failed": the public copy couldn't be updated yet (PRD 023, R5.9). */
+  publicCopy: "not-needed" | "updated" | "failed";
   /** After a time move, whether the RSVPs Google cleared were put back (R5.2). */
   rsvpRestore: "not-needed" | "restored" | "failed";
   /** A new image: whether guests can open it in Google (link sharing, R4.8). */
@@ -215,6 +217,8 @@ export interface EventCreateResponse {
   /** Every day's event, first day first; one for a one-day event (R5.1). */
   days: CalendarEvent[];
   imageSharing: "not-needed" | "shared" | "failed";
+  /** "failed": a public copy couldn't be made yet (PRD 023, R5.9). */
+  publicCopy: "not-needed" | "updated" | "failed";
 }
 
 /** 409 when someone else changed a field first (R4.4). */

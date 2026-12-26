@@ -6,6 +6,7 @@ import type { APIRoute } from "astro";
 import { timingSafeEqual } from "node:crypto";
 import { memberEnv } from "../../../lib/member-calendar/server/env";
 import { getStoredChannel } from "../../../lib/member-calendar/server/store";
+import { syncPublicEvents } from "../../../lib/member-calendar/server/public-copy-service";
 import { syncRecentEvents } from "../../../lib/member-calendar/server/sync-service";
 
 export const prerender = false;
@@ -39,6 +40,12 @@ export const POST: APIRoute = async ({ request }) => {
     await syncRecentEvents();
   } catch (error) {
     console.error("[member-calendar] webhook sync failed:", error);
+  }
+  // Picks up #public typed in Google Calendar, and edits made there (PRD 023, R5.4).
+  try {
+    await syncPublicEvents({ source: "sync" });
+  } catch (error) {
+    console.error("[public-events] webhook sync failed:", error);
   }
   return new Response(null, { status: 204 });
 };

@@ -23,6 +23,8 @@ export const PUBLIC_MARKER = "#public";
 export const PUBLIC_DIVIDER = "----------";
 /** Starts the optional public times line (R2.3). */
 export const PUBLIC_TIMES_LABEL = "Public times:";
+/** Google's event colour for public events, Sage (PRD 023, R6.1). */
+export const PUBLIC_COLOR_ID = "2";
 
 /** Public start and end, as 24-hour "HH:MM" in the event's time zone. */
 export interface PublicTimes {

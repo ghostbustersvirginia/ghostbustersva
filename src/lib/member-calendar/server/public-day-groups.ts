@@ -4,7 +4,7 @@
  * to every day in its group (PRD 017). Each day keeps its private part and
  * its own public times.
  */
-import { composeDescription } from "../public-events";
+import { composeDescription, PUBLIC_COLOR_ID } from "../public-events";
 import { groupDays } from "./day-groups";
 import type { GoogleEvent } from "./google-api";
 import { getCalendarEvent, listCalendarEvents, patchEvent } from "./google-api";
@@ -53,17 +53,17 @@ export function dayGroupPublicPatches(
 
 /**
  * After a save (R4.5): copies the public settings to the other days. Best
- * effort: a failed day is logged and left for the editor to fix. Returns how
- * many days were updated.
+ * effort: a failed day is logged, and the sync settles the group later
+ * (R5.11). Returns the IDs of the days updated.
  */
 export async function applyPublicToDayGroup(
   calendarId: string,
   before: GoogleEvent,
   saved: GoogleEvent,
-): Promise<number> {
-  if (!sharedPublicChanged(before, saved)) return 0;
+): Promise<string[]> {
+  if (!sharedPublicChanged(before, saved)) return [];
   const start = eventStartMs(saved);
-  if (!Number.isFinite(start)) return 0;
+  if (!Number.isFinite(start)) return [];
   try {
     const listed = await listCalendarEvents(
       calendarId,
@@ -73,8 +73,8 @@ export async function applyPublicToDayGroup(
     // The listing can lag the save; use the saved copy of this day.
     const events = [saved, ...listed.filter((e) => e.id !== saved.id)];
     const group = groupDays(events).find((days) => days.some((d) => d.id === saved.id));
-    if (!group || group.length < 2) return 0;
-    let updated = 0;
+    if (!group || group.length < 2) return [];
+    const ids: string[] = [];
     for (const { event } of dayGroupPublicPatches(saved, group)) {
       try {
         // Re-read, so the patch is computed from the day as it is now.
@@ -82,15 +82,21 @@ export async function applyPublicToDayGroup(
         if (!current?.etag) continue;
         const [patch] = dayGroupPublicPatches(saved, [current]);
         if (!patch) continue;
-        await patchEvent(calendarId, current.id, current.etag, { description: patch.description });
-        updated++;
+        const isPublic = parsePublicDescription(patch.description).isPublic;
+        await patchEvent(calendarId, current.id, current.etag, {
+          description: patch.description,
+          // The public colour comes and goes with the marker (R6.4).
+          ...(isPublic && current.colorId !== PUBLIC_COLOR_ID ? { colorId: PUBLIC_COLOR_ID } : {}),
+          ...(!isPublic && current.colorId === PUBLIC_COLOR_ID ? { colorId: null } : {}),
+        });
+        ids.push(current.id);
       } catch (error) {
         console.error(`[member-calendar] public settings for day ${event.id} failed:`, error);
       }
     }
-    return updated;
+    return ids;
   } catch (error) {
     console.error(`[member-calendar] public settings for ${saved.id}'s other days failed:`, error);
-    return 0;
+    return [];
   }
 }

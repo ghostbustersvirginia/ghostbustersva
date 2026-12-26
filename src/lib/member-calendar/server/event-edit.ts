@@ -24,7 +24,7 @@ import type {
 } from "../types";
 import type { GoogleAttachment, GoogleAttendee, GoogleEvent } from "./google-api";
 import { parseEventTitle } from "../chapters";
-import { composeDescription } from "../public-events";
+import { composeDescription, PUBLIC_COLOR_ID } from "../public-events";
 import { heroAttachment, heroImageVersion, normalizeEmail, sanitizeDescription } from "./logic";
 import { parsePublicDescription } from "./public-events";
 
@@ -234,7 +234,15 @@ export function buildInsertBody(
     ...(request.location ? { location: request.location } : {}),
     ...(request.description ? { description: sanitizeDescription(request.description) ?? "" } : {}),
     ...(hero ? { attachments: [writable(hero)] } : {}),
+    // Public events are Sage from the start (PRD 023, R6.4).
+    ...(publicColour(request.title, request.description) ? { colorId: PUBLIC_COLOR_ID } : {}),
   };
+}
+
+/** Whether a title and description make a public event (PRD 023, R2.7). */
+function publicColour(title: string, description: string | undefined): boolean {
+  return parsePublicDescription(description, { interest: parseEventTitle(title).interest })
+    .isPublic;
 }
 
 /** The values a create sets, as audit field names (R4.5). */
@@ -367,6 +375,14 @@ export function buildEventPatch(
   if (changes.location) body.location = changes.location.to.trim();
   if (changes.description) body.description = sanitizeDescription(changes.description.to) ?? "";
   if (changes.when) Object.assign(body, whenToGoogle(changes.when.to));
+  // The public colour, in the same PATCH, so it shows straight away (PRD 023, R6.4).
+  if ((changes.description || changes.title) && target) {
+    const title = changes.title?.to ?? target.summary ?? "";
+    const was = publicColour(target.summary ?? "", target.description);
+    const now = publicColour(title, changes.description?.to ?? target.description);
+    if (now && target.colorId !== PUBLIC_COLOR_ID) body.colorId = PUBLIC_COLOR_ID;
+    if (!now && was && target.colorId === PUBLIC_COLOR_ID) body.colorId = null;
+  }
   return body;
 }
 
