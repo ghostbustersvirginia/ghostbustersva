@@ -145,12 +145,14 @@ export function normalizeSearchText(text: string): string {
     .trim();
 }
 
-/** Title, full raw title, location and description text, ready to match. */
+/** Title, full raw title, location and description text (public part too), ready to match. */
 export function eventSearchText(
   event: Pick<CalendarEvent, "title" | "rawTitle" | "location" | "descriptionHtml"> &
-    Partial<Pick<CalendarEvent, "mapLabel">>,
+    Partial<Pick<CalendarEvent, "mapLabel" | "publicDescriptionHtml">>,
 ): string {
-  const description = (event.descriptionHtml ?? "")
+  const description = [event.descriptionHtml, event.publicDescriptionHtml]
+    .filter(Boolean)
+    .join(" ")
     .replace(/<br\s*\/?>|<\/(p|div|li)>/gi, " ")
     .replace(/<[^>]*>/g, "")
     .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => ENTITIES[name]);
@@ -164,7 +166,7 @@ export function eventSearchText(
 /** Every word in the query must appear somewhere in the event's text. */
 export function matchesSearch(
   event: Pick<CalendarEvent, "title" | "rawTitle" | "location" | "descriptionHtml"> &
-    Partial<Pick<CalendarEvent, "mapLabel">>,
+    Partial<Pick<CalendarEvent, "mapLabel" | "publicDescriptionHtml">>,
   query: string,
 ): boolean {
   const terms = normalizeSearchText(query).split(" ").filter(Boolean);

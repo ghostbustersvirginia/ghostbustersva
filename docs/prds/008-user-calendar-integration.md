@@ -263,7 +263,8 @@ The page lives at `/members/calendar`, which leaves room for a future `/members`
 2. **What is stored:** event instance id, event title, event start, member email and name,
    previous status, new status, change timestamp, and source (`site` or `google`).
 3. **Storage:** an append-only list in Upstash Redis, e.g. `rsvp-late-changes:{YYYY}`.
-   Records are kept for `LATE_CHANGE_RETENTION` (default 2 years).
+   Records are kept for `LATE_CHANGE_RETENTION` (default 2 years). _Superseded by PRD 022:
+   records are now kept in Neon for good._
 4. **Changes made on the site:** recorded in the RSVP handler, which knows the previous
    status from the attendee list it read before patching.
 5. **Changes made in Google Calendar:** these bypass the site.

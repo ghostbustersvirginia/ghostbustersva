@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { selectBoard } from "../src/lib/db/discord-threads";
+import { createTestDb, type TestDb } from "./helpers/test-db";
 
 /* --- Fakes ---------------------------------------------------------------- */
 
@@ -19,6 +21,7 @@ vi.mock("../src/lib/member-calendar/server/store", () => ({
 
 const env = vi.hoisted(() => ({ channel: "333" as string | undefined }));
 vi.mock("../src/lib/member-calendar/server/env", () => ({
+  readEnv: () => undefined,
   memberEnv: {
     calendarId: () => "cal@group.calendar.google.com",
     siteOrigin: () => "https://ghostbustersva.com",
@@ -76,6 +79,15 @@ function timed(id: string, startIso: string, hours = 2, extra: Partial<GoogleEve
 }
 
 const gone = () => new DiscordApiError(404, 10008, "Unknown Message");
+
+// Thread records, pointers and the board record live in Neon (PRD 022, R5).
+let pg: TestDb;
+beforeEach(async () => {
+  pg = await createTestDb();
+});
+afterEach(async () => {
+  await pg.close();
+});
 
 beforeEach(() => {
   db.clear();
@@ -310,7 +322,7 @@ describe("refreshCalendarBoard", () => {
     timed("b", "2027-03-01T00:00:00Z", 2, { recurringEventId: "s" }),
   ];
 
-  const record = () => JSON.parse(db.get("discord-calendar-board") ?? "null");
+  const record = async () => (await selectBoard(pg.db))!;
 
   it("posts three messages the first time and records them", async () => {
     google.listCalendarEvents.mockResolvedValue(events);
@@ -319,8 +331,12 @@ describe("refreshCalendarBoard", () => {
     expect(discord.postEmbeds).toHaveBeenCalledTimes(3);
     expect(discord.postEmbeds.mock.calls[0][2]).toContain("[GBVA Member Calendar]");
     expect(discord.postEmbeds.mock.calls[1][2]).toBe("");
-    expect(record().channelId).toBe("333");
-    expect(record().messages.map((m: { id: string }) => m.id)).toEqual(["100", "101", "102"]);
+    expect((await record()).channelId).toBe("333");
+    expect((await record()).messages.map((m: { id: string }) => m.id)).toEqual([
+      "100",
+      "101",
+      "102",
+    ]);
   });
 
   it("edits only the messages that changed", async () => {
@@ -346,7 +362,11 @@ describe("refreshCalendarBoard", () => {
     const result = await refreshCalendarBoard(NOW);
     expect(result.created).toBe(3);
     expect(discord.deleteMessage.mock.calls.map((c) => c[1])).toEqual(["100", "101", "102"]);
-    expect(record().messages.map((m: { id: string }) => m.id)).toEqual(["103", "104", "105"]);
+    expect((await record()).messages.map((m: { id: string }) => m.id)).toEqual([
+      "103",
+      "104",
+      "105",
+    ]);
   });
 
   it("starts over when the channel changed, leaving the old channel alone", async () => {
@@ -356,7 +376,7 @@ describe("refreshCalendarBoard", () => {
     const result = await refreshCalendarBoard(NOW);
     expect(result.created).toBe(3);
     expect(discord.deleteMessage).not.toHaveBeenCalled();
-    expect(record().channelId).toBe("444");
+    expect((await record()).channelId).toBe("444");
   });
 
   it("refuses when the channel isn't configured", async () => {

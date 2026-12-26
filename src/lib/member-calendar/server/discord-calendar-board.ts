@@ -4,8 +4,8 @@
  * `renderBoard` is pure: it sorts a year of events into three sections and
  * renders one embed per section. `refreshCalendarBoard` reads the calendar,
  * renders, and creates or edits the bot's three messages, keeping their IDs
- * in Redis. Both triggers (the officer menu item and the Automation bot
- * webhook) call it.
+ * in Neon (PRD 022, R5.3). Both triggers (the officer menu item and the
+ * Automation bot webhook) call it. The lock that keeps two runs apart is in Redis.
  */
 import { createHash } from "node:crypto";
 import {
@@ -22,12 +22,15 @@ import { eventDeepLink, getThreadRecordsFollowing, seriesKey } from "./discord-t
 import { memberEnv } from "./env";
 import { listCalendarEvents, type GoogleEvent } from "./google-api";
 import { eventEndMs, eventStartMs, isDiscordThreadUrl, threadUrlFromEvent } from "./logic";
+import { getDb, type Db } from "../../db/client";
+import { insertBoardIfAbsent, saveBoard, selectBoard } from "../../db/discord-threads";
 import { getRedis, withLock } from "./store";
 
 const TIME_ZONE = "America/New_York";
 const FALLBACK_ORIGIN = "https://ghostbustersva.com";
 /** The green from PRD 016b. */
 const EMBED_COLOR = 4321431;
+/** The old Redis record, read only as a fallback until the key is deleted (PRD 022, R5.6). */
 const RECORD_KEY = "discord-calendar-board";
 const LOCK_KEY = "discord-calendar-board-lock";
 
@@ -446,7 +449,8 @@ interface BoardRecord {
   messages: { id: string; hash: string }[];
 }
 
-function parseRecord(value: unknown): BoardRecord | null {
+/** Parses the old Redis record. Exported for the backfill. */
+export function parseBoardRecord(value: unknown): BoardRecord | null {
   let data = value;
   if (typeof value === "string") {
     try {
@@ -465,6 +469,20 @@ function parseRecord(value: unknown): BoardRecord | null {
   return { channelId, messages: valid };
 }
 
+/**
+ * The board record from Neon. Until the old Redis key is deleted, a record only
+ * in Redis is copied over first, so the board isn't posted again (PRD 022, R5.6).
+ */
+async function readBoard(db: Db): Promise<BoardRecord | null> {
+  const record = await selectBoard(db);
+  const redis = getRedis();
+  if (record || !redis) return record;
+  const legacy = parseBoardRecord(await redis.get(RECORD_KEY));
+  if (!legacy) return null;
+  await insertBoardIfAbsent(db, legacy);
+  return selectBoard(db);
+}
+
 export interface BoardResult {
   created: number;
   edited: number;
@@ -475,7 +493,9 @@ export interface BoardResult {
 
 /** The feature switch (R4.4). */
 export function calendarBoardEnabled(): boolean {
-  return Boolean(memberEnv.discordBotToken() && memberEnv.discordCalendarChannelId() && getRedis());
+  return Boolean(
+    memberEnv.discordBotToken() && memberEnv.discordCalendarChannelId() && getRedis() && getDb(),
+  );
 }
 
 export class CalendarBoardDisabledError extends Error {
@@ -533,8 +553,8 @@ async function deleteQuietly(channelId: string, messageId: string): Promise<void
  */
 export async function refreshCalendarBoard(nowMs = Date.now()): Promise<BoardResult> {
   const channelId = memberEnv.discordCalendarChannelId();
-  const redis = getRedis();
-  if (!channelId || !memberEnv.discordBotToken() || !redis) {
+  const db = getDb();
+  if (!channelId || !memberEnv.discordBotToken() || !getRedis() || !db) {
     throw new CalendarBoardDisabledError();
   }
 
@@ -547,13 +567,13 @@ export async function refreshCalendarBoard(nowMs = Date.now()): Promise<BoardRes
   return withLock(
     LOCK_KEY,
     async () => {
-      const record = parseRecord(await redis.get(RECORD_KEY));
+      const record = await readBoard(db);
       const sameChannel = record?.channelId === channelId;
 
       if (sameChannel && record.messages.length === sections.length) {
         const result = await editInPlace(channelId, record, sections);
         if (result) {
-          await redis.set(RECORD_KEY, JSON.stringify({ channelId, messages: result.messages }));
+          await saveBoard(db, { channelId, messages: result.messages });
           return {
             created: 0,
             edited: result.edited,
@@ -572,7 +592,7 @@ export async function refreshCalendarBoard(nowMs = Date.now()): Promise<BoardRes
         const message = await postEmbeds(channelId, section.embeds, section.text);
         messages.push({ id: message.id, hash: section.hash });
         // Saved after each post, so a failure part-way leaves nothing untracked.
-        await redis.set(RECORD_KEY, JSON.stringify({ channelId, messages }));
+        await saveBoard(db, { channelId, messages });
       }
       return { created: messages.length, edited: 0, unchanged: 0, events: total };
     },

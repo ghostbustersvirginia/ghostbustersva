@@ -1,4 +1,4 @@
-/** Organizers: who uploaded what for this event (PRD 021, R6.5). */
+/** Organizers: who uploaded what for this event (PRD 021, R6.5), 100 batches a page (PRD 022, R3.3). */
 import type { PhotoUploadLogEntry } from "../../lib/member-calendar/photos";
 
 const when = new Intl.DateTimeFormat("en-US", {
@@ -10,7 +10,14 @@ const when = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
 });
 
-export default function UploadLog({ entries }: { entries: PhotoUploadLogEntry[] }) {
+interface Props {
+  entries: PhotoUploadLogEntry[];
+  hasOlder?: boolean;
+  loadingOlder?: boolean;
+  onShowOlder?: () => void;
+}
+
+export default function UploadLog({ entries, hasOlder, loadingOlder, onShowOlder }: Props) {
   return (
     <section className="mp-log" aria-labelledby="mp-log-title">
       <h3 id="mp-log-title" className="mp-log__title">
@@ -21,7 +28,7 @@ export default function UploadLog({ entries }: { entries: PhotoUploadLogEntry[] 
       ) : (
         <ol className="mp-log__list">
           {entries.map((entry, n) => (
-            <li key={`${entry.at}-${n}`} className="mp-log__entry">
+            <li key={entry.id ?? `${entry.at}-${n}`} className="mp-log__entry">
               <p className="mp-log__head">
                 <strong>{entry.name}</strong> <span className="mp-log__email">{entry.email}</span>
                 <span className="mp-log__when">{when.format(new Date(entry.at))}</span>
@@ -52,6 +59,16 @@ export default function UploadLog({ entries }: { entries: PhotoUploadLogEntry[] 
             </li>
           ))}
         </ol>
+      )}
+      {hasOlder && onShowOlder && (
+        <button
+          type="button"
+          className="mc-btn mc-btn--ghost mp-log__more"
+          onClick={onShowOlder}
+          disabled={loadingOlder}
+        >
+          {loadingOlder ? "Loading…" : "Show older uploads"}
+        </button>
       )}
     </section>
   );

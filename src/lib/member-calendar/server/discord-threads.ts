@@ -2,9 +2,14 @@
  * One Discord thread per event series (PRD 010, R2, R3).
  *
  * The first Yes/Maybe site RSVP creates a public thread in the events channel,
- * posts a minimal starter message, records the thread in Redis (the source of
- * truth), and copies its URL to the event's private extended properties for the
- * app. A Redis SET NX lock keeps concurrent RSVPs from creating two threads.
+ * posts a minimal starter message, records the thread in Neon (the source of
+ * truth, PRD 022 R5), and copies its URL to the event's private extended
+ * properties for the app. A Redis SET NX lock keeps concurrent RSVPs from
+ * creating two threads.
+ *
+ * Until the cutover deletes the old Redis keys (PRD 022, R5.6), a record or
+ * pointer missing from Neon is read from Redis and copied over, so no series
+ * loses its thread, and gets a duplicate, between the deploy and the backfill.
  *
  * PRD 014 keeps the starter message's ID so it can be edited into a live
  * summary, and finds it for threads created before the ID was stored.
@@ -28,6 +33,17 @@ import {
   patchEventPrivateProperties,
   type GoogleEvent,
 } from "./google-api";
+import { getDb, type Db } from "../../db/client";
+import {
+  deleteThread,
+  insertPointersIfAbsent,
+  insertThreadsIfAbsent,
+  patchThread,
+  selectPointers,
+  selectThreads,
+  upsertPointers,
+  upsertThread,
+} from "../../db/discord-threads";
 import { THREAD_URL_PROPERTY } from "./logic";
 import { getRedis } from "./store";
 
@@ -64,12 +80,14 @@ export function seriesKey(event: Pick<GoogleEvent, "id" | "recurringEventId">): 
   return event.recurringEventId ?? event.id;
 }
 
+/** The old Redis record, read only as a fallback until the keys are deleted (R5.6). */
 const recordKey = (key: string) => `discord-thread:${key}`;
 const lockKey = (key: string) => `discord-thread-lock:${key}`;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function parseRecord(value: unknown): ThreadRecord | null {
+/** Parses an old Redis record. Exported for the backfill. */
+export function parseRecord(value: unknown): ThreadRecord | null {
   let data = value;
   if (typeof value === "string") {
     try {
@@ -106,32 +124,58 @@ function parseRecord(value: unknown): ThreadRecord | null {
   return record;
 }
 
-export async function getThreadRecord(key: string): Promise<ThreadRecord | null> {
+/**
+ * Records for `keys` from Neon. Any key Neon lacks is looked up in the old
+ * Redis record and, if found, copied into Neon first (PRD 022, R5.6).
+ */
+async function readRecords(db: Db, keys: string[]): Promise<Map<string, ThreadRecord>> {
+  const found = await selectThreads(db, keys);
+  const missing = [...new Set(keys)].filter((key) => !found.has(key));
   const redis = getRedis();
-  if (!redis) return null;
-  return parseRecord(await redis.get(recordKey(key)));
+  if (!redis || missing.length === 0) return found;
+  const legacy: [string, ThreadRecord][] = [];
+  try {
+    const values = await redis.mget<unknown[]>(...missing.map(recordKey));
+    missing.forEach((key, i) => {
+      const record = parseRecord(values[i]);
+      if (record) legacy.push([key, record]);
+    });
+  } catch (error) {
+    console.error("[discord] Redis fallback for thread records failed:", error);
+    return found;
+  }
+  if (legacy.length === 0) return found;
+  await insertThreadsIfAbsent(db, legacy);
+  for (const [key, record] of await selectThreads(
+    db,
+    legacy.map(([key]) => key),
+  )) {
+    found.set(key, record);
+  }
+  return found;
+}
+
+export async function getThreadRecord(key: string): Promise<ThreadRecord | null> {
+  const db = getDb();
+  if (!db) return null;
+  return (await readRecords(db, [key])).get(key) ?? null;
 }
 
 /** Best-effort batch lookup for the event feed (R3.4). */
 export async function getThreadRecords(keys: string[]): Promise<Map<string, ThreadRecord>> {
-  const result = new Map<string, ThreadRecord>();
-  const redis = getRedis();
-  const unique = [...new Set(keys)];
-  if (!redis || unique.length === 0) return result;
+  const db = getDb();
+  if (!db || keys.length === 0) return new Map();
   try {
-    const values = await redis.mget<unknown[]>(...unique.map(recordKey));
-    unique.forEach((key, i) => {
-      const record = parseRecord(values[i]);
-      if (record) result.set(key, record);
-    });
+    return await readRecords(db, keys);
   } catch (error) {
-    console.error("[discord] Redis getThreadRecords failed:", error);
+    console.error("[discord] getThreadRecords failed:", error);
+    return new Map();
   }
-  return result;
 }
 
 /* --- Multi-day pointers (PRD 017, R2) ---------------------------------- */
 
+/** The old Redis pointer, read only as a fallback until the keys are deleted (R5.6). */
 const pointerKey = (eventId: string) => `discord-thread-group:${eventId}`;
 /** A merge can leave a pointer at a key that itself points on (PRD 017, R6). */
 const MAX_POINTER_HOPS = 3;
@@ -142,30 +186,58 @@ function pointerValue(value: unknown): string | null {
   return text ? text : null;
 }
 
+/** Pointers for `eventIds` from Neon, falling back to Redis and copying (R5.6). */
+async function readPointers(db: Db, eventIds: string[]): Promise<Map<string, string>> {
+  const found = await selectPointers(db, eventIds);
+  const missing = eventIds.filter((id) => !found.has(id));
+  const redis = getRedis();
+  if (!redis || missing.length === 0) return found;
+  const legacy: [string, string][] = [];
+  try {
+    const values = await redis.mget<unknown[]>(...missing.map(pointerKey));
+    missing.forEach((id, i) => {
+      const target = pointerValue(values[i]);
+      if (target) legacy.push([id, target]);
+    });
+  } catch (error) {
+    console.error("[discord] Redis fallback for thread pointers failed:", error);
+    return found;
+  }
+  if (legacy.length === 0) return found;
+  await insertPointersIfAbsent(db, legacy);
+  for (const [id, target] of await selectPointers(
+    db,
+    legacy.map(([id]) => id),
+  )) {
+    found.set(id, target);
+  }
+  return found;
+}
+
 /**
  * The key whose record holds each key's thread: the multi-day owner a day
- * points at, or the key itself. Best effort: on a Redis error, keys map to
+ * points at, or the key itself. Best effort: on an error, keys map to
  * themselves.
  */
 export async function resolveThreadKeys(keys: string[]): Promise<Map<string, string>> {
   const result = new Map(keys.map((key) => [key, key]));
-  const redis = getRedis();
-  if (!redis || keys.length === 0) return result;
+  const db = getDb();
+  if (!db || keys.length === 0) return result;
   try {
     let pending = [...new Set(keys)];
     for (let hop = 0; hop < MAX_POINTER_HOPS && pending.length > 0; hop++) {
       const current = [...new Set(pending.map((key) => result.get(key)!))];
-      const values = await redis.mget<unknown[]>(...current.map(pointerKey));
+      const values = await readPointers(db, current);
       const next = new Map<string, string>();
-      current.forEach((key, i) => {
-        const target = pointerValue(values[i]);
+      for (const key of current) {
+        const target = values.get(key);
         if (target && target !== key) next.set(key, target);
-      });
+      }
       pending = pending.filter((key) => next.has(result.get(key)!));
       for (const key of pending) result.set(key, next.get(result.get(key)!)!);
     }
   } catch (error) {
-    console.error("[discord] Redis resolveThreadKeys failed:", error);
+    console.error("[discord] resolveThreadKeys failed:", error);
   }
   return result;
 }
@@ -190,11 +262,13 @@ export async function getThreadRecordsFollowing(
 
 /** Points each of `eventIds` (other than the owner) at the owner's thread (PRD 017, R2.2). */
 export async function setThreadPointers(ownerKey: string, eventIds: string[]): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-  for (const id of new Set(eventIds)) {
-    if (id !== ownerKey) await redis.set(pointerKey(id), ownerKey);
-  }
+  const db = getDb();
+  if (!db) return;
+  await upsertPointers(
+    db,
+    ownerKey,
+    eventIds.filter((id) => id !== ownerKey),
+  );
 }
 
 /**
@@ -202,13 +276,22 @@ export async function setThreadPointers(ownerKey: string, eventIds: string[]): P
  * Yes/Maybe RSVP makes a new one. Only drops it if it still names that thread.
  */
 export async function forgetThreadRecord(key: string, threadId: string): Promise<void> {
+  const db = getDb();
+  if (db) {
+    try {
+      await deleteThread(db, key, threadId);
+    } catch (error) {
+      console.error(`[discord] forgetThreadRecord failed for ${key}:`, error);
+    }
+  }
+  // The old Redis copy too, or the fallback (R5.6) would bring the record back.
   const redis = getRedis();
   if (!redis) return;
   try {
     const current = parseRecord(await redis.get(recordKey(key)));
     if (current?.threadId === threadId) await redis.del(recordKey(key));
   } catch (error) {
-    console.error(`[discord] Redis forgetThreadRecord failed for ${key}:`, error);
+    console.error(`[discord] clearing the Redis thread record for ${key} failed:`, error);
   }
 }
 
@@ -221,10 +304,10 @@ export async function replaceThreadRecord(
   thread: { threadId: string; url: string },
   now = Date.now(),
 ): Promise<ThreadRecord> {
-  const redis = getRedis();
-  if (!redis) throw new Error("Redis is not configured");
+  const db = getDb();
+  if (!db) throw new Error("The database is not configured");
   const record: ThreadRecord = { threadId: thread.threadId, url: thread.url, createdAt: now };
-  await redis.set(recordKey(key), JSON.stringify(record));
+  await upsertThread(db, key, record);
   return record;
 }
 
@@ -243,16 +326,13 @@ export async function updateThreadRecord(
   /** An `undefined` value removes that field. */
   patch: ThreadRecordPatch,
 ): Promise<ThreadRecord | null> {
-  const redis = getRedis();
-  if (!redis) return null;
-  const current = parseRecord(await redis.get(recordKey(key)));
-  if (current?.threadId !== threadId) return null;
-  const next: ThreadRecord = { ...current, ...patch };
-  for (const field of Object.keys(patch) as (keyof ThreadRecordPatch)[]) {
-    if (patch[field] === undefined) delete next[field];
-  }
-  await redis.set(recordKey(key), JSON.stringify(next));
-  return next;
+  const db = getDb();
+  if (!db) return null;
+  const updated = await patchThread(db, key, threadId, patch);
+  if (updated) return updated;
+  // Maybe still only in Redis: reading copies it over (R5.6), then try once more.
+  const current = await getThreadRecord(key);
+  return current?.threadId === threadId ? patchThread(db, key, threadId, patch) : null;
 }
 
 /* --- Starter message (R2.4) --------------------------------------------- */
@@ -354,7 +434,7 @@ async function createThread(key: string, event: GoogleEvent, name?: string): Pro
     createdAt: Date.now(),
   };
   // Record first: once the thread exists, a retry must reuse it, not make another.
-  await getRedis()!.set(recordKey(key), JSON.stringify(record));
+  await upsertThread(getDb()!, key, record);
 
   let current = record;
   try {
@@ -388,8 +468,9 @@ export async function ensureEventThread(
   /** Multi-day days use their own ID and the base title (PRD 017, R3). */
   options: { key?: string; name?: string } = {},
 ): Promise<ThreadRecord | null> {
+  // The lock is in Redis; the record is in Neon.
   const redis = getRedis();
-  if (!redis || !memberEnv.discordEnabled()) return null;
+  if (!redis || !getDb() || !memberEnv.discordEnabled()) return null;
   const key = options.key ?? seriesKey(event);
 
   const existing = await getThreadRecord(key);

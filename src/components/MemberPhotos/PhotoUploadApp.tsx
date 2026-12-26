@@ -81,6 +81,29 @@ export default function PhotoUploadApp() {
       });
   }, [eventId, handleAuthError]);
 
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadOlderUploads = useCallback(() => {
+    const before = uploads?.nextBefore;
+    if (!before) return;
+    setLoadingOlder(true);
+    fetchPhotoUploads(eventId, before)
+      .then((older) =>
+        setUploads((current) =>
+          current
+            ? {
+                ...current,
+                entries: [...(current.entries ?? []), ...(older.entries ?? [])],
+                nextBefore: older.nextBefore ?? null,
+              }
+            : older,
+        ),
+      )
+      .catch((e) => {
+        if (!handleAuthError(e)) console.error("[photos] older uploads", e);
+      })
+      .finally(() => setLoadingOlder(false));
+  }, [eventId, uploads?.nextBefore, handleAuthError]);
+
   useEffect(() => {
     if (!isMember || !eventId) return;
     setEventState({ kind: "loading" });
@@ -223,7 +246,14 @@ export default function PhotoUploadApp() {
         </p>
       </header>
       {body}
-      {session.user.isOrganizer && uploads?.entries && <UploadLog entries={uploads.entries} />}
+      {session.user.isOrganizer && uploads?.entries && (
+        <UploadLog
+          entries={uploads.entries}
+          hasOlder={Boolean(uploads.nextBefore)}
+          loadingOlder={loadingOlder}
+          onShowOlder={loadOlderUploads}
+        />
+      )}
     </div>
   );
 }

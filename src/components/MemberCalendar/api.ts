@@ -247,5 +247,11 @@ export const createPhotos = (body: PhotoCreateRequest) =>
   });
 
 /** The event's photo total, plus the upload log for organizers (R6.4). */
-export const fetchPhotoUploads = (eventId: string) =>
-  request<PhotoUploadsResponse>(`/api/photos/uploads?${new URLSearchParams({ event: eventId })}`);
+/** `before` (a previous response's nextBefore) fetches older organizer entries. */
+export const fetchPhotoUploads = (eventId: string, before?: number) =>
+  request<PhotoUploadsResponse>(
+    `/api/photos/uploads?${new URLSearchParams({
+      event: eventId,
+      ...(before === undefined ? {} : { before: String(before) }),
+    })}`,
+  );

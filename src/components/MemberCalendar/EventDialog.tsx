@@ -35,10 +35,12 @@ import DescriptionEditor from "./EventEditor/DescriptionEditor";
 import DiscardPrompt from "./EventEditor/DiscardPrompt";
 import { EditActions, ScopeChoice } from "./EventEditor/EditActions";
 import EditableHeader from "./EventEditor/EditableHeader";
+import PublicFields from "./EventEditor/PublicFields";
 import EditableLocation from "./EventEditor/EditableLocation";
 import EditableWhen from "./EventEditor/EditableWhen";
 import ImageDialog, { KEEP_IMAGE, type ImageChoice } from "./EventEditor/ImageDialog";
 import { useEventDraft } from "./EventEditor/useEventDraft";
+import PublicPill from "./PublicPill";
 
 interface Props {
   event: CalendarEvent;
@@ -68,6 +70,8 @@ interface Props {
   notice?: DialogMessage | null;
   /** Photo uploads are set up: started events link to the upload page (PRD 021, R1.4). */
   photosEnabled?: boolean;
+  /** Days in the event's multi-day group, for "Applies to all N days" (PRD 023, R4.5). */
+  dayCount?: number;
 }
 
 export type DialogMessage = { kind: "ok" | "error"; text: string };
@@ -83,7 +87,9 @@ function createdMessage(result: EventCreateResponse): DialogMessage {
   const n = result.days.length;
   return {
     kind: "ok",
-    text: n > 1 ? `Event created: ${n} events, one for each day.` : "Event created.",
+    text:
+      (n > 1 ? `Event created: ${n} events, one for each day.` : "Event created.") +
+      (result.publicCopy === "failed" ? " The public copy will catch up shortly." : ""),
   };
 }
 
@@ -97,7 +103,7 @@ function plannedDayLabels(draft: Parameters<typeof draftWhen>[0]): string[] | nu
   return days.map((day) => day.title.slice(title.length).trim());
 }
 
-/** Shown after a save (PRD 018, R3.9, R4.6, R5.2). */
+/** Shown after a save (PRD 018, R3.9, R4.6, R5.2; PRD 023, R5.9). */
 function savedMessage(result: EventEditResponse): { kind: "ok" | "error"; text: string } {
   if (result.rsvpRestore === "failed") {
     return {
@@ -113,13 +119,15 @@ function savedMessage(result: EventEditResponse): { kind: "ok" | "error"; text: 
     };
   }
   if (notified.problem) return { kind: "error", text: `Saved.${notified.text}` };
+  // The copy is retried by the next sync (PRD 023, R5.9).
+  const copy = result.publicCopy === "failed" ? " The public copy will catch up shortly." : "";
   const n = result.replacedOverrides;
   return {
     kind: "ok",
     text:
       n > 0
-        ? `Saved. ${n} ${n === 1 ? "event" : "events"} in the series had ${n === 1 ? "its" : "their"} own values, now replaced.${notified.text}`
-        : `Saved.${notified.text}`,
+        ? `Saved. ${n} ${n === 1 ? "event" : "events"} in the series had ${n === 1 ? "its" : "their"} own values, now replaced.${copy}${notified.text}`
+        : `Saved.${copy}${notified.text}`,
   };
 }
 
@@ -130,6 +138,9 @@ function notifyText(result: EventEditResponse["notified"]): { text: string; prob
   if (!result) return { text: "", problem: false };
   if (result.error) {
     return { text: " The emails couldn't be sent; let people know another way.", problem: true };
+  }
+  if (result.publicOnly) {
+    return { text: " Only the public details changed, so no one was emailed.", problem: false };
   }
   if (result.sent === 0 && result.failed === 0) {
     return { text: " No one had said Yes or Maybe, so no one was emailed.", problem: false };
@@ -176,6 +187,7 @@ export default function EventDialog({
   onCreated,
   notice = null,
   photosEnabled = false,
+  dayCount = 1,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [scope, setScope] = useState<RsvpScope>("single");
@@ -498,6 +510,7 @@ export default function EventDialog({
               {chapter?.short ?? GENERAL_SHORT}
             </span>
             {event.interest && <span className="mc-chip mc-chip--interest">Interest</span>}
+            {event.isPublic && <PublicPill event={event} />}
             <h2 id={titleId} className="mc-dialog__title">
               {event.title}
             </h2>
@@ -627,6 +640,18 @@ export default function EventDialog({
             problem={problems.description}
             conflict={conflicts.includes("description")}
             onChange={(descriptionHtml) => editor.update({ descriptionHtml })}
+          />
+        )}
+        {editing && draft.isPublic && !draft.interest && (
+          <PublicFields
+            draft={draft}
+            version={editor.descriptionVersion}
+            descriptionProblem={problems.publicDescription}
+            timesProblem={problems.publicTimes}
+            conflict={conflicts.includes("description")}
+            dayCount={creating ? (plannedDayLabels(draft)?.length ?? 1) : dayCount}
+            creating={creating}
+            onChange={editor.update}
           />
         )}
         {!editing && event.descriptionHtml && (

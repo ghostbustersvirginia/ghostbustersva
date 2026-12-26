@@ -14,7 +14,7 @@ import { sendPersonalEmails } from "../../email";
 import type { EventChanges, EventEditField, EventEditRequest, NotifyResult } from "../types";
 import { calendarBoardEnabled, refreshCalendarBoard } from "./discord-calendar-board";
 import { memberEnv } from "./env";
-import { notifyEmail, notifyRecipients } from "./event-edit-notify";
+import { changeLines, notifyEmail, notifyRecipients } from "./event-edit-notify";
 import {
   auditEntry,
   buildEventPatch,
@@ -38,6 +38,8 @@ import {
   type GoogleEvent,
 } from "./google-api";
 import { eventFingerprint, isOrganizedBy, normalizeEmail, statusOf } from "./logic";
+import { syncPublicAfterSave } from "./public-copy-service";
+import { applyPublicToDayGroup } from "./public-day-groups";
 import { REMOVED } from "./records";
 import { appendEventEdit, saveFingerprint, withSyncLock } from "./store";
 
@@ -68,6 +70,11 @@ export interface EventEditOutcome {
   /** The event the editor opened, as saved. */
   event: GoogleEvent;
   replacedOverrides: number;
+  /** Other days of a multi-day event given the same public settings (PRD 023, R4.5). */
+  otherDaysUpdated: number;
+  otherDays: string[];
+  /** The public copy after the save (PRD 023, R5.4, R5.9). */
+  publicCopy: "not-needed" | "updated" | "failed";
   rsvpRestore: "not-needed" | "restored" | "failed";
   imageSharing: "not-needed" | "shared" | "failed";
   notified: NotifyResult | null;
@@ -304,8 +311,20 @@ export async function applyEventEdit(input: {
     if (upload) await discardUpload(upload);
     throw error;
   }
-  if (request.notify) outcome.notified = await notifyGoing(calendarId, request, outcome.event);
+  // A change only to the public text has nothing to tell members (PRD 023, R4.6).
+  if (request.notify && changeLines(request.changes).length > 0) {
+    outcome.notified = await notifyGoing(calendarId, request, outcome.event);
+  } else if (request.notify) {
+    outcome.notified = { sent: 0, failed: 0, publicOnly: true };
+  }
   if (request.changes.title || request.changes.when) scheduleBoardRefresh();
+  // The public copy, best effort after the save (PRD 023, R5.4, R5.9).
+  if (memberEnv.publicEventsCalendarId()) {
+    const saved = outcome.event;
+    const ids = [request.eventId, saved.id, ...outcome.otherDays];
+    if (saved.recurringEventId) ids.push(saved.recurringEventId);
+    outcome.publicCopy = await syncPublicAfterSave([...new Set(ids)], editor);
+  }
   return outcome;
 }
 
@@ -403,12 +422,19 @@ async function saveEdit(
     }
     // After a series save, show the occurrence the editor opened.
     if (request.scope === "series") event = await readOrThrow(calendarId, selected.id);
+    // Public settings apply to every day of a multi-day event (PRD 023, R4.5).
+    const otherDays = request.changes.description
+      ? await applyPublicToDayGroup(calendarId, before, saved)
+      : [];
     return {
       event,
       replacedOverrides,
+      otherDaysUpdated: otherDays.length,
+      otherDays,
       rsvpRestore,
       imageSharing: upload?.sharing ?? ("not-needed" as const),
       notified: null,
+      publicCopy: "not-needed" as const,
     };
   }, 15_000);
 

@@ -4,6 +4,7 @@ import { getChapter, GENERAL_LABEL } from "../../lib/member-calendar/chapters";
 import type { CalendarEvent } from "../../lib/member-calendar/types";
 import { VirtualIcon } from "./EventDialog";
 import { formatResultWhen, STATUS_LABEL } from "./format";
+import { PublicChip } from "./PublicPill";
 
 interface Props {
   id: string;
@@ -129,6 +130,7 @@ export default function SearchResults(props: Props) {
                   {event.interest && (
                     <span className="mc-chip mc-chip--small mc-chip--interest">Interest</span>
                   )}
+                  {event.isPublic && <PublicChip small />}
                   <span className="mc-results__title">{event.title}</span>
                   {event.myStatus && event.myStatus !== "needsAction" && (
                     <span className="mc-results__status">{STATUS_LABEL[event.myStatus]}</span>

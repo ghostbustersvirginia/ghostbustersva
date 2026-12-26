@@ -6,6 +6,12 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 
 interface Props {
+  /** The field's label; "Description" by default. */
+  label?: string;
+  /** Shown under the label, such as the public description's (PRD 023, R4.2). */
+  hint?: string;
+  /** Shown while the field is empty. */
+  placeholder?: string;
   /** Seed HTML; read once per `version`. */
   html: string;
   version: number;
@@ -25,7 +31,16 @@ function run(command: string, value?: string) {
   document.execCommand(command, false, value);
 }
 
-export default function DescriptionEditor({ html, version, problem, conflict, onChange }: Props) {
+export default function DescriptionEditor({
+  label = "Description",
+  hint,
+  placeholder = "Add a description",
+  html,
+  version,
+  problem,
+  conflict,
+  onChange,
+}: Props) {
   const id = useId();
   const editorRef = useRef<HTMLDivElement>(null);
   const savedRange = useRef<Range | null>(null);
@@ -93,9 +108,14 @@ export default function DescriptionEditor({ html, version, problem, conflict, on
   return (
     <div className={`mc-edit-description${conflict ? " is-conflict" : ""}`}>
       <span className="mc-edit-label" id={`${id}-label`}>
-        Description
+        {label}
       </span>
-      <div className="mc-edit-toolbar" role="toolbar" aria-label="Description formatting">
+      {hint && (
+        <p className="mc-edit-hint" id={`${id}-intro`}>
+          {hint}
+        </p>
+      )}
+      <div className="mc-edit-toolbar" role="toolbar" aria-label={`${label} formatting`}>
         <button
           type="button"
           className="mc-edit-tool"
@@ -202,8 +222,8 @@ export default function DescriptionEditor({ html, version, problem, conflict, on
         role="textbox"
         aria-multiline="true"
         aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-hint${problem ? ` ${id}-problem` : ""}`}
-        data-placeholder="Add a description"
+        aria-describedby={`${hint ? `${id}-intro ` : ""}${id}-hint${problem ? ` ${id}-problem` : ""}`}
+        data-placeholder={placeholder}
         onInput={emit}
         onPaste={(e) => {
           e.preventDefault();

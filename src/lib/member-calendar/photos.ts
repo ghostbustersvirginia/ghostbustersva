@@ -155,6 +155,8 @@ export interface PhotoCreateResponse {
 
 /** One batch in the upload log (R6.1). */
 export interface PhotoUploadLogEntry {
+  /** Set when read back from the log; the cursor for older pages (PRD 022, R3.3). */
+  id?: number;
   at: string;
   email: string;
   name: string;
@@ -168,5 +170,7 @@ export interface PhotoUploadsResponse {
   ok: true;
   total: number;
   entries?: PhotoUploadLogEntry[];
+  /** Organizers only: pass as `before` for older entries; null when there are no more. */
+  nextBefore?: number | null;
   albumUrl: string | null;
 }

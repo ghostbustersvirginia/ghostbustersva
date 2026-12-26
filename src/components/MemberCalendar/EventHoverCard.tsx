@@ -5,6 +5,7 @@ import type { CalendarEvent } from "../../lib/member-calendar/types";
 import { VirtualIcon } from "./EventDialog";
 import { eventImageUrl, formatEventWhen, STATUS_LABEL } from "./format";
 import { placeHoverCard, type Placement } from "./hover-position";
+import { PublicChip } from "./PublicPill";
 
 interface Props {
   id: string;
@@ -93,6 +94,7 @@ export default function EventHoverCard({
           {event.interest && (
             <span className="mc-chip mc-chip--small mc-chip--interest">Interest</span>
           )}
+          {event.isPublic && <PublicChip small />}
         </div>
         <p className="mc-hovercard__title">{event.title}</p>
         <p className="mc-hovercard__line">{formatEventWhen(event)}</p>

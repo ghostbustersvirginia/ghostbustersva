@@ -40,6 +40,10 @@ export const memberEnv = {
   oauthClientId: () => read("GOOGLE_OAUTH_CLIENT_ID") ?? null,
   requiredOauthClientId: () => required("GOOGLE_OAUTH_CLIENT_ID"),
   calendarId: () => required("GBVA_EVENTS_CALENDAR_ID"),
+  /** The public calendar for public event copies (PRD 023, R1.3); unset means no copies. */
+  publicEventsCalendarId: () => read("GBVA_PUBLIC_EVENTS_CALENDAR_ID") ?? null,
+  /** The public Blob store for copies' images (PRD 023, R7.1), reached with OIDC. */
+  publicBlobStoreId: () => read("PUBLIC_BLOB_STORE_ID") ?? null,
   membersGroup: () => read("GBVA_MEMBERS_GROUP") ?? "all-members@ghostbustersva.com",
   organizersGroup: () => read("GBVA_ORGANIZERS_GROUP") ?? "officers@ghostbustersva.com",
   /** Group addresses that may be invited as guests but are not people. */
@@ -68,8 +72,6 @@ export const memberEnv = {
   membershipTtlMinutes: () => minutes("MEMBERSHIP_TTL_MINUTES", 12 * 60),
   /** Late-change window before an event's start (default 120 minutes). */
   lateChangeWindowMinutes: () => minutes("LATE_CHANGE_WINDOW_MINUTES", 120),
-  /** Late-change record retention in days (default 2 years). */
-  lateChangeRetentionDays: () => minutes("LATE_CHANGE_RETENTION_DAYS", 730),
   /* Discord (PRD 010). All optional: the integration is off unless every one is set. */
   discordClientId: () => read("DISCORD_CLIENT_ID"),
   discordClientSecret: () => read("DISCORD_CLIENT_SECRET"),
