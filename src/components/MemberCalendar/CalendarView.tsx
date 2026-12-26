@@ -62,6 +62,7 @@ import ChapterFilter from "./ChapterFilter";
 import ChapterLegend from "./ChapterLegend";
 import EventDialog, { VirtualIcon, type DialogMessage } from "./EventDialog";
 import { blankEvent, newEventId } from "../../lib/member-calendar/event-draft";
+import { dayGroupSize } from "../../lib/member-calendar/day-suffix";
 import { cellDateKey, eventImageUrl } from "./format";
 import SearchResults from "./SearchResults";
 import { FaClockRotateLeft, FaMagnifyingGlass, FaMapLocationDot, FaPlus } from "react-icons/fa6";
@@ -90,6 +91,7 @@ import {
   shiftRange,
   type ListRange,
 } from "../../lib/member-calendar/list-range";
+import { PublicMarker } from "./PublicPill";
 
 const MOBILE_QUERY = "(max-width: 768px)";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -668,6 +670,7 @@ export default function CalendarView({
                 Interest
               </span>
             )}
+            {source.isPublic && <PublicMarker />}
             {source.myStatus === "accepted" && (
               <span className="mc-event__badge" title="You're going">
                 ✓<span className="sr-only"> You're going</span>
@@ -713,6 +716,7 @@ export default function CalendarView({
             Interest
           </span>
         )}
+        {source?.isPublic && <PublicMarker />}
         <span className="mc-event__title">{info.event.title}</span>
         {source?.myStatus === "accepted" && (
           <span className="mc-event__badge" title="You're going">
@@ -985,6 +989,7 @@ export default function CalendarView({
           home={home}
           distance={distanceFor(selected)}
           photosEnabled={photosEnabled}
+          dayCount={dayGroupSize(selected, events)}
         />
       )}
     </div>

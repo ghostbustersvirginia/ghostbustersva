@@ -135,6 +135,8 @@ export const POST: APIRoute = async ({ request }) => {
         ok: true,
         event,
         replacedOverrides: outcome.replacedOverrides,
+        otherDaysUpdated: outcome.otherDaysUpdated,
+        publicCopy: outcome.publicCopy,
         rsvpRestore: outcome.rsvpRestore,
         imageSharing: outcome.imageSharing,
         notified: outcome.notified,

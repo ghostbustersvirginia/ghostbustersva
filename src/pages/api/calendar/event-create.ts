@@ -94,6 +94,7 @@ export const POST: APIRoute = async ({ request }) => {
         event: days[0],
         days,
         imageSharing: outcome.imageSharing,
+        publicCopy: outcome.publicCopy,
       } satisfies EventCreateResponse),
     );
   } catch (error) {

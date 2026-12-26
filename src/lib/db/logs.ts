@@ -1,6 +1,6 @@
 /**
  * Logs kept in Neon, never trimmed or expired (PRD 022, R3): event edits, late
- * RSVP changes, and photo uploads.
+ * RSVP changes, photo uploads, and public calendar writes (PRD 023, R8).
  *
  * The append/read functions keep the names and failure behaviour of the Redis
  * versions they replace: without a database, or when a query fails, they log
@@ -12,7 +12,13 @@ import type { PhotoUploadLogEntry } from "../member-calendar/photos";
 import type { EventEditAuditEntry } from "../member-calendar/server/event-edit";
 import type { LateChangeRecord, SnapshotStatus } from "../member-calendar/server/records";
 import { getDb, warnDb, type Db } from "./client";
-import { eventEdits, lateRsvpChanges, photoUploadItems, photoUploads } from "./schema";
+import {
+  eventEdits,
+  lateRsvpChanges,
+  photoUploadItems,
+  photoUploads,
+  publicEventChanges,
+} from "./schema";
 
 const norm = (email: string) => email.trim().toLowerCase();
 
@@ -281,5 +287,57 @@ export async function readPhotoUploads(
   } catch (error) {
     warnDb("readPhotoUploads", error);
     return { entries: [], nextBefore: null };
+  }
+}
+
+/* --- Public calendar writes (PRD 023, R8) -------------------------------- */
+
+export type PublicChangeAction = "published" | "updated" | "cancelled" | "restored" | "unpublished";
+export type PublicChangeSource = "site" | "sync" | "backfill";
+
+export interface PublicChangeEntry {
+  eventId: string;
+  copyId: string;
+  action: PublicChangeAction;
+  source: PublicChangeSource;
+  /** The signed-in editor, for `site` only. */
+  editor?: string | null;
+  title: string;
+  fields?: string[];
+}
+
+export async function insertPublicChanges(db: Db, entries: PublicChangeEntry[]): Promise<number> {
+  if (entries.length === 0) return 0;
+  const added = await db
+    .insert(publicEventChanges)
+    .values(
+      entries.map((entry) => ({
+        eventId: entry.eventId,
+        copyId: entry.copyId,
+        action: entry.action,
+        source: entry.source,
+        editorEmail: entry.source === "site" && entry.editor ? norm(entry.editor) : null,
+        title: entry.title,
+        fields: entry.fields ?? [],
+      })),
+    )
+    .returning({ id: publicEventChanges.id });
+  return added.length;
+}
+
+/** Records public calendar writes after they succeed (R8.2). Never throws (R8.5). */
+export async function appendPublicChanges(entries: PublicChangeEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  const db = getDb();
+  if (!db) {
+    console.error(
+      "[member-calendar] Public calendar writes not logged: the database is not configured",
+    );
+    return;
+  }
+  try {
+    await insertPublicChanges(db, entries);
+  } catch (error) {
+    warnDb("appendPublicChanges", error);
   }
 }

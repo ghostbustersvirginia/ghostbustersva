@@ -3,6 +3,7 @@
  * Browser-safe: no server imports.
  */
 import type { ChapterKey } from "./chapters";
+import type { PublicTimes } from "./public-events";
 
 /** Google Calendar attendee responseStatus values we expose. */
 export type GoogleResponseStatus = "accepted" | "tentative" | "declined" | "needsAction";
@@ -41,8 +42,14 @@ export interface CalendarEvent {
   mapUrl: string | null;
   /** Hero image (first PNG/JPEG attachment); `version` changes when it does. */
   image: { version: string } | null;
-  /** Sanitized HTML. */
+  /** Sanitized HTML: the private part only, without the public block (PRD 023, R2.7). */
   descriptionHtml: string | null;
+  /** Marked `#public`, and not an Interest event (PRD 023, R2). */
+  isPublic: boolean;
+  /** Sanitized HTML of the public description, when public and there is one. */
+  publicDescriptionHtml: string | null;
+  /** The public start and end times, when public and set (R4.9). */
+  publicTimes: PublicTimes | null;
   htmlLink: string | null;
   myStatus: GoogleResponseStatus | null;
   counts: { yes: number; maybe: number; no: number };
@@ -168,6 +175,10 @@ export interface EventEditResponse {
   event: CalendarEvent;
   /** Series saves: occurrences whose own value for a changed field was replaced (R4.6). */
   replacedOverrides: number;
+  /** Other days of a multi-day event given the same public settings (PRD 023, R4.5). */
+  otherDaysUpdated: number;
+  /** "failed": the public copy couldn't be updated yet (PRD 023, R5.9). */
+  publicCopy: "not-needed" | "updated" | "failed";
   /** After a time move, whether the RSVPs Google cleared were put back (R5.2). */
   rsvpRestore: "not-needed" | "restored" | "failed";
   /** A new image: whether guests can open it in Google (link sharing, R4.8). */
@@ -181,6 +192,8 @@ export interface NotifyResult {
   sent: number;
   failed: number;
   error?: true;
+  /** Nobody was emailed because only the public details changed (PRD 023, R4.6). */
+  publicOnly?: true;
 }
 
 /** The `event` part of `POST /api/calendar/event-create` (PRD 019, R3.2). */
@@ -204,6 +217,8 @@ export interface EventCreateResponse {
   /** Every day's event, first day first; one for a one-day event (R5.1). */
   days: CalendarEvent[];
   imageSharing: "not-needed" | "shared" | "failed";
+  /** "failed": a public copy couldn't be made yet (PRD 023, R5.9). */
+  publicCopy: "not-needed" | "updated" | "failed";
 }
 
 /** 409 when someone else changed a field first (R4.4). */

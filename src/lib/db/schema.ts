@@ -178,3 +178,39 @@ export const discordCalendarBoard = pgTable(
   },
   (t) => [check("discord_calendar_board_single_row", sql`${t.id} = 1`)],
 );
+
+/* --- Public events (PRD 023) ---------------------------------------------- */
+
+/**
+ * The publish log (PRD 023, R8): one row per write to the public calendar.
+ * Append-only and kept forever; nothing reads it back.
+ */
+export const publicEventChanges = pgTable(
+  "public_event_changes",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    at: at("at").notNull().defaultNow(),
+    /** The private event, and its copy on the public calendar. */
+    eventId: text("event_id").notNull(),
+    copyId: text("copy_id").notNull(),
+    action: text("action").notNull(),
+    source: text("source").notNull(),
+    /** The signed-in editor, for `site` only. */
+    editorEmail: text("editor_email"),
+    /** The copy's title at the time. */
+    title: text("title").notNull(),
+    /** For `updated`: the copy fields that changed. */
+    fields: text("fields")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+  },
+  (t) => [
+    index("public_event_changes_event_idx").on(t.eventId, t.at),
+    check(
+      "public_event_changes_action_check",
+      sql`${t.action} in ('published', 'updated', 'cancelled', 'restored', 'unpublished')`,
+    ),
+    check("public_event_changes_source_check", sql`${t.source} in ('site', 'sync', 'backfill')`),
+  ],
+);

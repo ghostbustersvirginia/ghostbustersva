@@ -90,6 +90,12 @@ export interface GoogleEvent {
   attendeesOmitted?: boolean;
   attachments?: GoogleAttachment[];
   guestsCanSeeOtherGuests?: boolean;
+  /** An event colour ID; absent means the calendar's colour. */
+  colorId?: string;
+  /** When the event last changed (RFC 3339). */
+  updated?: string;
+  /** A recurring instance's start in the series' rule. */
+  originalStartTime?: GoogleEventDateTime;
   extendedProperties?: {
     private?: Record<string, string>;
     shared?: Record<string, string>;
@@ -153,26 +159,102 @@ export async function getCalendarEvent(
   return data;
 }
 
-/** Instances of a recurring series in [timeMin, timeMax). */
+/** Instances of a recurring series in [timeMin, timeMax); `showDeleted` keeps cancelled ones. */
 export async function listEventInstances(
   calendarId: string,
   recurringEventId: string,
   timeMin: string,
   timeMax: string,
+  options: { showDeleted?: boolean } = {},
 ): Promise<GoogleEvent[]> {
   const events: GoogleEvent[] = [];
   let pageToken: string | undefined;
   do {
     const params = new URLSearchParams({ timeMin, timeMax, maxResults: "2500" });
+    if (options.showDeleted) params.set("showDeleted", "true");
     if (pageToken) params.set("pageToken", pageToken);
     const { data } = await googleFetch<EventsListResponse>(
       `${eventsUrl(calendarId, `/${encodeURIComponent(recurringEventId)}/instances`)}?${params}`,
       [SCOPES.calendar],
     );
-    events.push(...(data?.items ?? []).filter((e) => e.status !== "cancelled"));
+    events.push(
+      ...(data?.items ?? []).filter((e) => options.showDeleted || e.status !== "cancelled"),
+    );
     pageToken = data?.nextPageToken;
   } while (pageToken);
   return events;
+}
+
+/**
+ * Every event matching `query`, cancelled ones included (PRD 023, R5): the
+ * public copy sync needs to see deletions. `singleEvents` expands series.
+ */
+export async function listAllEvents(
+  calendarId: string,
+  query: {
+    timeMin?: string;
+    timeMax?: string;
+    singleEvents: boolean;
+    /** `key=value`, for `privateExtendedProperty`. */
+    privateExtendedProperty?: string;
+  },
+): Promise<GoogleEvent[]> {
+  const events: GoogleEvent[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      singleEvents: String(query.singleEvents),
+      showDeleted: "true",
+      maxResults: "2500",
+    });
+    if (query.timeMin) params.set("timeMin", query.timeMin);
+    if (query.timeMax) params.set("timeMax", query.timeMax);
+    if (query.privateExtendedProperty) {
+      params.set("privateExtendedProperty", query.privateExtendedProperty);
+    }
+    if (pageToken) params.set("pageToken", pageToken);
+    const { data } = await googleFetch<EventsListResponse>(`${eventsUrl(calendarId)}?${params}`, [
+      SCOPES.calendar,
+    ]);
+    events.push(...(data?.items ?? []));
+    pageToken = data?.nextPageToken;
+  } while (pageToken);
+  return events;
+}
+
+/**
+ * Replaces an event (PRD 023, R5.2): the public copy sync writes whole copies,
+ * and a PUT with `status: confirmed` brings back a deleted one.
+ */
+export async function putEvent(
+  calendarId: string,
+  eventId: string,
+  body: Record<string, unknown>,
+  options: { supportsAttachments?: boolean } = {},
+): Promise<GoogleEvent> {
+  const params = new URLSearchParams({ sendUpdates: "none" });
+  if (options.supportsAttachments) params.set("supportsAttachments", "true");
+  const { data } = await googleFetch<GoogleEvent>(
+    `${eventsUrl(calendarId, `/${encodeURIComponent(eventId)}`)}?${params}`,
+    [SCOPES.calendar],
+    { method: "PUT", body: JSON.stringify(body) },
+  );
+  if (!data) throw new GoogleApiError(500, "Empty put response");
+  return data;
+}
+
+/** Deletes an event, or one occurrence of a series. Already gone (404, 410) is fine. */
+export async function deleteEvent(calendarId: string, eventId: string): Promise<void> {
+  try {
+    await googleFetch<unknown>(
+      `${eventsUrl(calendarId, `/${encodeURIComponent(eventId)}`)}?sendUpdates=none`,
+      [SCOPES.calendar],
+      { method: "DELETE", allow404: true },
+    );
+  } catch (error) {
+    if (error instanceof GoogleApiError && error.status === 410) return;
+    throw error;
+  }
 }
 
 /**
@@ -234,7 +316,8 @@ export async function patchEventPrivateProperties(
 export async function patchEvent(
   calendarId: string,
   eventId: string,
-  etag: string,
+  /** Null sends no If-Match: only for the public copies, which only the sync writes. */
+  etag: string | null,
   body: Record<string, unknown>,
   options: { supportsAttachments?: boolean } = {},
 ): Promise<GoogleEvent> {
@@ -243,7 +326,11 @@ export async function patchEvent(
   const { data } = await googleFetch<GoogleEvent>(
     `${eventsUrl(calendarId, `/${encodeURIComponent(eventId)}`)}?${params}`,
     [SCOPES.calendar],
-    { method: "PATCH", headers: { "If-Match": etag }, body: JSON.stringify(body) },
+    {
+      method: "PATCH",
+      headers: etag ? { "If-Match": etag } : {},
+      body: JSON.stringify(body),
+    },
   );
   if (!data) throw new GoogleApiError(500, "Empty patch response");
   return data;

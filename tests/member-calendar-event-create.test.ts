@@ -22,6 +22,8 @@ const env = vi.hoisted(() => ({ folder: "folder-1" as string | null }));
 
 vi.mock("../src/lib/member-calendar/server/env", () => ({
   memberEnv: {
+    // No public calendar: no copies (PRD 023).
+    publicEventsCalendarId: () => null,
     calendarId: () => CAL,
     eventImagesFolderId: () => env.folder,
     siteOrigin: () => "https://ghostbustersva.com",

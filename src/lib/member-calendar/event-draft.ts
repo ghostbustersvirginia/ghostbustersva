@@ -8,6 +8,7 @@
 import { Temporal } from "temporal-polyfill";
 import { chapterPrefixText, getChapter, parseEventTitle, type ChapterKey } from "./chapters";
 import { splitDaySuffix } from "./day-suffix";
+import { composeDescription, type PublicTimes } from "./public-events";
 import type { CalendarEvent, EventChanges, EventCreateRequest, EventWhen } from "./types";
 
 export const EVENT_TIME_ZONE = "America/New_York";
@@ -34,7 +35,15 @@ export interface EventDraft {
   endDate: string;
   endTime: string;
   location: string;
+  /** The private description (PRD 023, R2.6). */
   descriptionHtml: string;
+  /** Public event (PRD 023, R4.1). Never saved for an Interest event (R4.10). */
+  isPublic: boolean;
+  /** The public description; kept while Public is off, until the dialog closes (R4.2). */
+  publicHtml: string;
+  /** HH:mm public times, or "" (R4.9). */
+  publicStartTime: string;
+  publicEndTime: string;
 }
 
 /* --- New event IDs (PRD 019, R3.6) -------------------------------------- */
@@ -183,6 +192,10 @@ export function draftFromEvent(event: CalendarEvent): EventDraft {
     title: event.rawTitle.trim() ? event.title : "",
     location: event.location ?? "",
     descriptionHtml: event.descriptionHtml ?? "",
+    isPublic: event.isPublic,
+    publicHtml: event.publicDescriptionHtml ?? "",
+    publicStartTime: event.publicTimes?.start ?? "",
+    publicEndTime: event.publicTimes?.end ?? "",
   };
   if (when.allDay) {
     return {
@@ -230,6 +243,9 @@ export function blankEvent(id: string, now: Date = new Date()): CalendarEvent {
     mapUrl: null,
     image: null,
     descriptionHtml: null,
+    isPublic: false,
+    publicDescriptionHtml: null,
+    publicTimes: null,
     htmlLink: null,
     myStatus: null,
     counts: { yes: 0, maybe: 0, no: 0 },
@@ -240,6 +256,81 @@ export function blankEvent(id: string, now: Date = new Date()): CalendarEvent {
     organizedBySite: true,
     discordThreadUrl: null,
   };
+}
+
+/* --- Public events (PRD 023, R4) ---------------------------------------- */
+
+/** Whether the draft saves as public: Public on, and not an Interest event (R4.10). */
+export function draftIsPublic(draft: Pick<EventDraft, "isPublic" | "interest">): boolean {
+  return draft.isPublic && !draft.interest;
+}
+
+/** The draft's public times, if both are set; all-day events have none (R4.9). */
+export function draftPublicTimes(draft: EventDraft): PublicTimes | null {
+  if (draft.allDay || !draft.publicStartTime || !draft.publicEndTime) return null;
+  return { start: draft.publicStartTime, end: draft.publicEndTime };
+}
+
+/** The whole description the draft saves: private part, then the public block (R4.3). */
+export function draftDescription(draft: EventDraft): string {
+  const isPublic = draftIsPublic(draft);
+  return composeDescription({
+    privateHtml: draft.descriptionHtml,
+    isPublic,
+    publicHtml: isPublic ? draft.publicHtml : "",
+    publicTimes: isPublic ? draftPublicTimes(draft) : null,
+  });
+}
+
+/** The event's description as the editor started from it, built the same way. */
+export function eventDescription(
+  event: Pick<
+    CalendarEvent,
+    "descriptionHtml" | "isPublic" | "publicDescriptionHtml" | "publicTimes"
+  >,
+): string {
+  return composeDescription({
+    privateHtml: event.descriptionHtml ?? "",
+    isPublic: event.isPublic,
+    publicHtml: event.publicDescriptionHtml ?? "",
+    publicTimes: event.publicTimes,
+  });
+}
+
+/** Text with the tags removed, to check a rich-text field isn't empty. */
+function hasText(html: string): boolean {
+  return html.replace(/<[^>]*>|&nbsp;|&#160;/gi, "").trim().length > 0;
+}
+
+/** Why the draft's public times can't be saved, or null (R4.9). */
+export function publicTimesProblem(draft: EventDraft): string | null {
+  if (draft.allDay || !draftIsPublic(draft)) return null;
+  const start = draft.publicStartTime;
+  const end = draft.publicEndTime;
+  if (!start && !end) return null;
+  if (!start || !end) return "Enter both public times, or neither.";
+  if (start === end) return "The public end has to be after the public start.";
+  const eventStart = plainDateTime(`${draft.startDate}T${draft.startTime}`);
+  const eventEnd = plainDateTime(`${draft.endDate}T${draft.endTime}`);
+  if (!eventStart || !eventEnd) return null;
+  // Public times are on the event's start date; an end before the start is the next day.
+  let publicStart = plainDateTime(`${draft.startDate}T${start}`);
+  let publicEnd = plainDateTime(`${draft.startDate}T${end}`);
+  if (!publicStart || !publicEnd) return "Enter both public times, or neither.";
+  if (Temporal.PlainDateTime.compare(publicStart, eventStart) < 0) {
+    publicStart = publicStart.add({ days: 1 });
+    publicEnd = publicEnd.add({ days: 1 });
+  }
+  if (Temporal.PlainDateTime.compare(publicEnd, publicStart) <= 0) {
+    publicEnd = publicEnd.add({ days: 1 });
+  }
+  if (
+    Temporal.PlainDateTime.compare(publicStart, eventStart) < 0 ||
+    Temporal.PlainDateTime.compare(publicEnd, eventEnd) > 0
+  ) {
+    return "Public times must be within the event's times.";
+  }
+  return null;
 }
 
 /** The create request for a filled-in form (PRD 019, R3.2), or null if a date is missing. */
@@ -255,7 +346,7 @@ export function createRequestFromDraft(
     title: buildRawTitle("", draft),
     when,
     location: draft.location.trim(),
-    description: draft.descriptionHtml.trim(),
+    description: draftDescription(draft),
     image,
   };
 }
@@ -372,7 +463,12 @@ export function draftWhen(draft: EventDraft): EventWhen | null {
   };
 }
 
-export type DraftProblems = Partial<Record<"title" | "when" | "location" | "description", string>>;
+export type DraftProblems = Partial<
+  Record<
+    "title" | "when" | "location" | "description" | "publicDescription" | "publicTimes",
+    string
+  >
+>;
 
 /**
  * Messages to show next to fields; empty when the draft can be saved. A new
@@ -406,9 +502,16 @@ export function validateDraft(
   if (draft.location.trim().length > MAX_LOCATION_LENGTH) {
     problems.location = "That location is too long.";
   }
-  if (draft.descriptionHtml.length > MAX_DESCRIPTION_LENGTH) {
-    problems.description = "The description is too long for Google Calendar.";
+  if (draftDescription(draft).length > MAX_DESCRIPTION_LENGTH) {
+    problems.description = draftIsPublic(draft)
+      ? "The description and public description are too long for Google Calendar together."
+      : "The description is too long for Google Calendar.";
   }
+  if (draftIsPublic(draft) && !hasText(draft.publicHtml)) {
+    problems.publicDescription = "Required for public events.";
+  }
+  const timesMessage = publicTimesProblem(draft);
+  if (timesMessage) problems.publicTimes = timesMessage;
   if (creating && when && !problems.when && !problems.title) {
     const multiDay = multiDayProblem(raw, when);
     if (multiDay) problems[multiDay.field] = multiDay.message;
@@ -430,10 +533,10 @@ export function diffDraft(event: CalendarEvent, draft: EventDraft): EventChanges
   if (location !== (event.location ?? "")) {
     changes.location = { from: event.location ?? "", to: location };
   }
-  const description = draft.descriptionHtml.trim();
-  if (description !== (event.descriptionHtml ?? "")) {
-    changes.description = { from: event.descriptionHtml ?? "", to: description };
-  }
+  // The whole description, public block included (PRD 023, R4.3).
+  const from = eventDescription(event);
+  const to = draftDescription(draft);
+  if (to !== from) changes.description = { from, to };
   return changes;
 }
 
@@ -441,7 +544,7 @@ const FIELD_KEYS: Record<keyof EventChanges, (keyof EventDraft)[]> = {
   title: ["chapter", "interest", "title"],
   when: ["allDay", "startDate", "startTime", "endDate", "endTime"],
   location: ["location"],
-  description: ["descriptionHtml"],
+  description: ["descriptionHtml", "isPublic", "publicHtml", "publicStartTime", "publicEndTime"],
   // The image choice lives outside the draft; the dialog resets it.
   image: [],
 };

@@ -29,6 +29,7 @@ import {
 } from "./event-edit-service";
 import { getCalendarEvent, GoogleApiError, insertEvent, type GoogleEvent } from "./google-api";
 import { isOrganizedBy, normalizeEmail, sanitizeDescription } from "./logic";
+import { syncPublicAfterSave } from "./public-copy-service";
 import { appendEventEdit } from "./store";
 
 const FALLBACK_ORIGIN = "https://ghostbustersva.com";
@@ -39,6 +40,8 @@ export interface EventCreateOutcome {
   /** Every day's event, first day first; just `event` for a one-day event. */
   days: GoogleEvent[];
   imageSharing: "not-needed" | "shared" | "failed";
+  /** Every day's public copy (PRD 023, R4.5, R5.4). */
+  publicCopy: "not-needed" | "updated" | "failed";
 }
 
 /** The ID is taken by an event this request didn't make, such as a deleted one. */
@@ -152,7 +155,7 @@ export async function createCalendarEvent(input: {
     // Every day already existed: a repeated request.
     if (upload) await discardUpload(upload);
     console.info(`[member-calendar] event create repeated event=${request.eventId}`);
-    return { event: days[0], days, imageSharing: "not-needed" };
+    return { event: days[0], days, imageSharing: "not-needed", publicCopy: "not-needed" };
   }
   console.info(
     `[member-calendar] event create event=${request.eventId} days=${requests.length} ` +
@@ -160,5 +163,11 @@ export async function createCalendarEvent(input: {
       `imageSharing=${upload?.sharing ?? "not-needed"}`,
   );
   scheduleBoardRefresh();
-  return { event: days[0], days, imageSharing: upload?.sharing ?? "not-needed" };
+  const publicCopy = memberEnv.publicEventsCalendarId()
+    ? await syncPublicAfterSave(
+        days.map((day) => day.id),
+        creator,
+      )
+    : "not-needed";
+  return { event: days[0], days, imageSharing: upload?.sharing ?? "not-needed", publicCopy };
 }
