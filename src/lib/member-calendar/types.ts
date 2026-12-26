@@ -3,6 +3,7 @@
  * Browser-safe: no server imports.
  */
 import type { ChapterKey } from "./chapters";
+import type { PublicTimes } from "./public-events";
 
 /** Google Calendar attendee responseStatus values we expose. */
 export type GoogleResponseStatus = "accepted" | "tentative" | "declined" | "needsAction";
@@ -41,8 +42,14 @@ export interface CalendarEvent {
   mapUrl: string | null;
   /** Hero image (first PNG/JPEG attachment); `version` changes when it does. */
   image: { version: string } | null;
-  /** Sanitized HTML. */
+  /** Sanitized HTML: the private part only, without the public block (PRD 023, R2.7). */
   descriptionHtml: string | null;
+  /** Marked `#public`, and not an Interest event (PRD 023, R2). */
+  isPublic: boolean;
+  /** Sanitized HTML of the public description, when public and there is one. */
+  publicDescriptionHtml: string | null;
+  /** The public start and end times, when public and set (R4.9). */
+  publicTimes: PublicTimes | null;
   htmlLink: string | null;
   myStatus: GoogleResponseStatus | null;
   counts: { yes: number; maybe: number; no: number };

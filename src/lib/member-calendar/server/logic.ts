@@ -9,6 +9,7 @@ import { deriveMapLocation } from "../maps-links";
 import type { AttendeeSummary, CalendarEvent, GoogleResponseStatus, RsvpChoice } from "../types";
 import type { GoogleAttachment, GoogleAttendee, GoogleEvent } from "./google-api";
 import { REMOVED, type LateChangeRecord, type SnapshotStatus } from "./records";
+import { parsePublicDescription } from "./public-events";
 
 const STATUSES: readonly GoogleResponseStatus[] = [
   "accepted",
@@ -227,7 +228,15 @@ export function normalizeEvent(event: GoogleEvent, ctx: NormalizeContext): Calen
       const hero = heroAttachment(event);
       return hero ? { version: heroImageVersion(hero) } : null;
     })(),
-    descriptionHtml: sanitizeDescription(event.description),
+    ...(() => {
+      const parts = parsePublicDescription(event.description, { interest: parsed.interest });
+      return {
+        descriptionHtml: parts.privateHtml || null,
+        isPublic: parts.isPublic,
+        publicDescriptionHtml: (parts.isPublic && parts.publicHtml) || null,
+        publicTimes: parts.isPublic ? parts.publicTimes : null,
+      };
+    })(),
     htmlLink: event.htmlLink ?? null,
     myStatus,
     counts: rsvpCounts(event, ctx.calendarId, ctx.excludedEmails),

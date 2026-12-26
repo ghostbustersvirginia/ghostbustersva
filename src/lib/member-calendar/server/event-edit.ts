@@ -23,7 +23,9 @@ import type {
   FieldChange,
 } from "../types";
 import type { GoogleAttachment, GoogleAttendee, GoogleEvent } from "./google-api";
+import { composeDescription } from "../public-events";
 import { heroAttachment, heroImageVersion, normalizeEmail, sanitizeDescription } from "./logic";
+import { parsePublicDescription } from "./public-events";
 
 export class EditValidationError extends Error {}
 
@@ -293,7 +295,8 @@ export function currentValues(event: GoogleEvent) {
     title: (event.summary ?? "").trim(),
     when: start && end ? whenFromEvent(start, end, allDay) : null,
     location: (event.location ?? "").trim(),
-    description: sanitizeDescription(event.description) ?? "",
+    // The private part: the editor edits that, and the public block is kept (PRD 023, R2.6).
+    description: parsePublicDescription(event.description).privateHtml,
     image: imageVersionOf(event),
   };
 }
@@ -320,7 +323,8 @@ export function findConflicts(current: GoogleEvent, changes: EventChanges): Even
 
 /**
  * Only the changed fields. Never `attendees`; the description is sanitized
- * first. An image change rewrites `attachments` from `target`'s, with
+ * first, and `target`'s public block (PRD 023) goes back under the new
+ * private part. An image change rewrites `attachments` from `target`'s, with
  * `newHero` (the upload) first, or the hero removed.
  */
 export function buildEventPatch(
@@ -335,7 +339,12 @@ export function buildEventPatch(
   }
   if (changes.title) body.summary = changes.title.to.trim();
   if (changes.location) body.location = changes.location.to.trim();
-  if (changes.description) body.description = sanitizeDescription(changes.description.to) ?? "";
+  if (changes.description) {
+    const kept = parsePublicDescription(target?.description);
+    // Read without the Interest rule, so a hand-typed block on an Interest event is kept too.
+    const composed = composeDescription({ ...kept, privateHtml: changes.description.to });
+    body.description = sanitizeDescription(composed) ?? "";
+  }
   if (changes.when) Object.assign(body, whenToGoogle(changes.when.to));
   return body;
 }

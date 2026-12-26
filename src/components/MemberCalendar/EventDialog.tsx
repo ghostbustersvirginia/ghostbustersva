@@ -39,6 +39,7 @@ import EditableLocation from "./EventEditor/EditableLocation";
 import EditableWhen from "./EventEditor/EditableWhen";
 import ImageDialog, { KEEP_IMAGE, type ImageChoice } from "./EventEditor/ImageDialog";
 import { useEventDraft } from "./EventEditor/useEventDraft";
+import PublicPill from "./PublicPill";
 
 interface Props {
   event: CalendarEvent;
@@ -498,6 +499,7 @@ export default function EventDialog({
               {chapter?.short ?? GENERAL_SHORT}
             </span>
             {event.interest && <span className="mc-chip mc-chip--interest">Interest</span>}
+            {event.isPublic && <PublicPill event={event} />}
             <h2 id={titleId} className="mc-dialog__title">
               {event.title}
             </h2>

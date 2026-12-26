@@ -1,6 +1,6 @@
 # PRD 023: Public Events
 
-**Status:** in-progress (phase 0 done)
+**Status:** in-progress (phases 0–1 done)
 **Author:** Jonathan Cook
 **Date:** 2026-12-26
 
@@ -144,7 +144,7 @@ and its public description. Nothing is copied yet.
    - The **private description** is everything before the `#public` line.
    - The **public description** is everything after the first divider below it: a line of
      3 or more `-` characters (a leftover `<hr>` also counts).
-   - `#public` with no divider means an empty public description.
+   - `#public` with nothing after it means an empty public description.
    - **Public times** (R4.9): a `Public times:` line between `#public` and the divider. It
      holds a start and end time, separated by `-` or `–`, in the event's time zone, such as
      `10:00 AM - 2:00 PM` or `10am-2pm`. It has no dates, so it fits every occurrence of a
@@ -154,12 +154,20 @@ and its public description. Nothing is copied yet.
 4. **The public description** is sanitised like the rest of the description, and counts
    toward Google's description length limit (PRD 018 `MAX_DESCRIPTION_LENGTH`) together
    with the private part.
-5. **Parsing lives in one shared module** (`public-events.ts`), with
-   `parsePublicDescription(html) → { isPublic, privateHtml, publicHtml, publicTimes }` and
-   `composeDescription({ privateHtml, isPublic, publicHtml, publicTimes }) → html`. Phases 1–3 all use it.
-   A round trip that changes nothing leaves the description unchanged, so a save that
-   doesn't touch it doesn't rewrite it.
-6. **Event model:** the event feed gains `isPublic`, `publicDescriptionHtml` and
+5. **Two modules:**
+   - `server/public-events.ts` has `parsePublicDescription(html, { interest })`, which
+     returns `isPublic`, `privateHtml`, `publicHtml`, `publicTimes` and `invalidTimes`.
+     It runs on the server, because each part is cut from the sanitised HTML and sanitised again to
+     close any tags the cut left open.
+   - `public-events.ts` is browser-safe, so the editor can use it. It has
+     `composeDescription({ privateHtml, isPublic, publicHtml, publicTimes }) → html`,
+     `parsePublicTimes` and the time formatting.
+   - Parsing what `composeDescription` writes gives back the same parts.
+6. **Saving keeps the public block:** the editor's description field is the private
+   part. The save's conflict check compares it with the current private part, and the
+   patch puts the event's current public block back underneath it. That includes a
+   hand-typed block on an Interest event, which takes effect when Interest comes off.
+7. **Event model:** the event feed gains `isPublic`, `publicDescriptionHtml` and
    `publicTimes`. `isPublic` is false for an Interest event, whatever its description says
    (R4.10).
    `descriptionHtml` becomes the private part only, so the dialog no longer shows the

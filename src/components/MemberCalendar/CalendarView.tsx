@@ -90,6 +90,7 @@ import {
   shiftRange,
   type ListRange,
 } from "../../lib/member-calendar/list-range";
+import { PublicMarker } from "./PublicPill";
 
 const MOBILE_QUERY = "(max-width: 768px)";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -668,6 +669,7 @@ export default function CalendarView({
                 Interest
               </span>
             )}
+            {source.isPublic && <PublicMarker />}
             {source.myStatus === "accepted" && (
               <span className="mc-event__badge" title="You're going">
                 ✓<span className="sr-only"> You're going</span>
@@ -713,6 +715,7 @@ export default function CalendarView({
             Interest
           </span>
         )}
+        {source?.isPublic && <PublicMarker />}
         <span className="mc-event__title">{info.event.title}</span>
         {source?.myStatus === "accepted" && (
           <span className="mc-event__badge" title="You're going">

@@ -846,7 +846,8 @@
   text-overflow: ellipsis;
 }
 
-.mc-event__interest {
+.mc-event__interest,
+.mc-event__public {
   padding: 0 0.3rem;
   border-radius: var(--radius-full);
   background: var(--color-gb-caution);
@@ -1213,6 +1214,74 @@
 .mc-chip--interest {
   background: var(--color-gb-caution);
   color: var(--color-gb-caution-ink);
+}
+
+/* Public events (PRD 023, R3): Sage, the public events' Google colour (R6). */
+.mc-chip--public,
+.mc-event__public {
+  background: #33b679;
+  color: #08291b;
+}
+
+.mc-public {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.mc-public__button {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mc-public__button:focus-visible {
+  outline: 2px solid var(--color-focus, #33b679);
+  outline-offset: 2px;
+}
+
+.mc-public__popover {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  z-index: 45;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: var(--space-md);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid #33b679;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-elevated-soft);
+  font-size: var(--text-sm);
+  font-weight: normal;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.mc-public__popover[hidden] {
+  display: none;
+}
+
+.mc-public__times {
+  margin: 0 0 var(--space-sm);
+  font-weight: var(--weight-bold);
+}
+
+.mc-public__description > :first-child,
+.mc-public__empty {
+  margin-top: 0;
+}
+
+.mc-public__description > :last-child,
+.mc-public__empty {
+  margin-bottom: 0;
+}
+
+.mc-public__empty {
+  color: var(--color-text-muted);
 }
 
 .mc-chip--virtual {
