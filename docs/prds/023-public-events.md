@@ -1,6 +1,6 @@
 # PRD 023: Public Events
 
-**Status:** draft
+**Status:** in-progress (phase 0 done)
 **Author:** Jonathan Cook
 **Date:** 2026-12-26
 
@@ -40,8 +40,9 @@ calendar it will read.
     insert one either. So the divider is a plain line of dashes (R2.2).
 - **Event colours** in the Calendar API are a fixed palette of 11 (`colors.get`, `event`
   section), numbered 1–11.
-  - It isn't confirmed that Pistachio is one of them. It may be a calendar colour only.
-    Phase 0 checks.
+  - Pistachio isn't one of them. It's a calendar colour, which is why it showed in an
+    event's colour menu on a Pistachio calendar (Probe results). Public events use
+    **Sage** (`2`).
 
 ## Decisions
 
@@ -55,7 +56,7 @@ calendar it will read.
 | Public description?          | **Required** when an editor turns Public on. A hand-typed `#public` without one still works.                                                                                                                                                                |
 | Unmarked?                    | The copy is **deleted**.                                                                                                                                                                                                                                    |
 | Cancelled or deleted?        | The copy **stays**, with `Cancelled - ` before its title, so the public knows it isn't happening.                                                                                                                                                           |
-| Pistachio isn't offered?     | Phase 0 reads the colour list. Use Pistachio if it's there, otherwise **Sage** (the closest light green).                                                                                                                                                   |
+| Which colour?                | **Sage** (`2`). Pistachio is a calendar colour, not an event colour (Probe results), and Sage was chosen over it anyway.                                                                                                                                    |
 | Which way do changes flow?   | **Private → public only.** Edits made on the public calendar are overwritten by the next sync.                                                                                                                                                              |
 | If the public calendar fails | Same as Discord today: the private save succeeds, the failure is logged, and the next sync repairs the copy.                                                                                                                                                |
 | A record of what was public? | An **append-only log** in Neon (R8). It's history only: the sync never reads it, so it can't drift into a second source of truth.                                                                                                                           |
@@ -85,8 +86,7 @@ calendar it will read.
 
 ### Phase 0: probe (blocks the rest)
 
-1. Read `colors.get` as `calendar-automation@`, and record whether there's an event colour
-   named Pistachio and its ID (Probe results).
+1. Find out whether Pistachio is an event colour, and its ID (Probe results).
 2. Create the public calendar (R1), then confirm `calendar-automation@` can insert, patch
    and delete events on it with the current scope. No new scope should be needed.
 3. Insert an event with a client-chosen ID (R5.2), delete it, then insert the same ID
@@ -245,6 +245,10 @@ and its public description. Nothing is copied yet.
    - Each copy gets a **deterministic ID**: base32hex of a hash of the private event ID,
      since Google event IDs allow only `a–v` and `0–9`. Recurring-instance IDs contain `_`,
      so they can't be used directly.
+   - **A deleted copy's ID can't be inserted again** (409, Probe results): Google keeps the
+     deleted event, as `cancelled`. Marking an event public again after unmarking it, or
+     creating a copy that the reconcile deleted, restores that copy instead: on a 409 the
+     sync sends a `PUT` of the full copy with `status: confirmed`.
    - The copy also stores the private event ID in a private extended property,
      `gbvaSourceEventId`, so orphans can be found with an `events.list`
      `privateExtendedProperty` filter.
@@ -259,7 +263,7 @@ and its public description. Nothing is copied yet.
    | `recurrence`              | As the private master (R5.6).                                                           |
    | `location`                | The full location.                                                                      |
    | `description`             | The public description only, sanitised. Empty if there isn't one.                       |
-   | `attachments`             | The public Blob image (R7), if Phase 0 shows Google accepts it. Never the Drive file.   |
+   | `attachments`             | The public Blob image (R7), sent with `supportsAttachments=true`. Never the Drive file. |
    | `extendedProperties`      | `private.gbvaSourceEventId`, and `shared.gbvaImageUrl` when there's an image (R7).      |
    | `attendees`, `reminders`… | Never copied. `guestsCanSeeOtherGuests` false. No conference data.                      |
 
@@ -310,9 +314,8 @@ and its public description. Nothing is copied yet.
 
 ### R6. The public colour
 
-1. **While marked:** the sync sets the private event's `colorId` to the public colour: the
-   Pistachio ID if Phase 0 finds one, otherwise Sage (`2`). It's a constant in
-   `public-events.ts`.
+1. **While marked:** the sync sets the private event's `colorId` to the public colour,
+   **Sage** (`2`). It's a constant in `public-events.ts`.
 2. **Enforced:** a marked event with another colour is set back on the next sync, so the
    colour always means public in Google Calendar.
 3. **Unmarked:** the colour is cleared, back to the calendar's default, but only if it's
@@ -325,7 +328,9 @@ and its public description. Nothing is copied yet.
 ### R7. Public images
 
 1. **Store:** a **public** Vercel Blob store, separate from PRD 009's private resize cache,
-   connected with the env prefix `PUBLIC_BLOB` so its variables don't clash.
+   connected with the env prefix `PUBLIC_BLOB` so its variables don't clash. It's
+   reached by `PUBLIC_BLOB_STORE_ID` and Vercel OIDC, passed as `storeId`, since
+   `BLOB_STORE_ID` is PRD 009's private store. There's no read-write token.
 2. **Copying:**
    - When a public event has a hero image (PRD 009), the sync reads it from Drive and
      resizes it with PRD 009's pipeline to a 1200px-wide WebP.
@@ -370,10 +375,10 @@ and its public description. Nothing is copied yet.
 
 ## Environment
 
-| Variable                         | Required | Purpose                                                         |
-| -------------------------------- | -------- | --------------------------------------------------------------- |
-| `GBVA_PUBLIC_EVENTS_CALENDAR_ID` | No       | The public calendar (R1.3). Without it, nothing is copied.      |
-| `PUBLIC_BLOB_READ_WRITE_TOKEN`   | No       | The public Blob store (R7.1). Without it, copies have no image. |
+| Variable                         | Required | Purpose                                                                                   |
+| -------------------------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `GBVA_PUBLIC_EVENTS_CALENDAR_ID` | No       | The public calendar (R1.3). Without it, nothing is copied.                                |
+| `PUBLIC_BLOB_STORE_ID`           | No       | The public Blob store (R7.1), reached with Vercel OIDC. Without it, copies have no image. |
 
 No new Google scope: `calendar.events` covers writing events to the new calendar. The
 log (R8) uses the existing `DATABASE_URL`; without it, nothing is logged and the rest works.
@@ -426,4 +431,21 @@ log (R8) uses the existing `DATABASE_URL`; without it, nothing is logged and the
 
 ## Probe results
 
-_To be filled in by Phase 0._
+Phase 0, 2026-12-26, run with `npm run probe:public-events` against GBVA Public Events as
+`calendar-automation@` (delegated, `calendar.events` scope). The probe's test events and
+image were deleted afterwards.
+
+| Check | Question                                                   | Result                                                                                                                                                                                                                                                             |
+| ----- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | Is Pistachio an event colour?                              | **No.** `colors.get` needs the `calendar` scope, which the site doesn't have, and returns no names anyway. Pistachio appeared in an event's colour menu, but choosing it left the event with no `colorId`: it's the calendar's own colour. **Sage (`2`) is used.** |
+| 2a    | Can `calendar-automation@` insert with a client-chosen ID? | ✔ 200. No new scope needed. It has owner access to the calendar.                                                                                                                                                                                                   |
+| 2b    | Can it patch the event?                                    | ✔ 200                                                                                                                                                                                                                                                              |
+| 2c    | Can it delete the event?                                   | ✔ 204                                                                                                                                                                                                                                                              |
+| 3a    | Does inserting a deleted event's ID again succeed?         | ✖ **409.** See R5.2.                                                                                                                                                                                                                                               |
+| 3b    | Can the deleted event still be read?                       | ✔ 200, `status: cancelled`                                                                                                                                                                                                                                         |
+| 3c    | Does a `PUT` with `status: confirmed` bring it back?       | ✔ 200                                                                                                                                                                                                                                                              |
+| 4a    | Can anyone fetch an image from the public Blob store?      | ✔ 200, `image/jpeg`, with no credentials. The store is reached by `PUBLIC_BLOB_STORE_ID` and OIDC.                                                                                                                                                                 |
+| 4b    | Does Google accept a Blob URL as an attachment?            | ✔ 200, with `supportsAttachments=true`                                                                                                                                                                                                                             |
+| 4c    | Is the attachment kept as sent?                            | ✔ `fileUrl` unchanged, no `fileId`                                                                                                                                                                                                                                 |
+| 4d    | Is the shared extended property kept?                      | ✔                                                                                                                                                                                                                                                                  |
+| 4e    | Does the attachment show in Google Calendar, and open?     | ✔ It shows, and clicking it opens the image.                                                                                                                                                                                                                       |
