@@ -62,6 +62,7 @@ import ChapterFilter from "./ChapterFilter";
 import ChapterLegend from "./ChapterLegend";
 import EventDialog, { VirtualIcon, type DialogMessage } from "./EventDialog";
 import { blankEvent, newEventId } from "../../lib/member-calendar/event-draft";
+import { dayGroupSize } from "../../lib/member-calendar/day-suffix";
 import { cellDateKey, eventImageUrl } from "./format";
 import SearchResults from "./SearchResults";
 import { FaClockRotateLeft, FaMagnifyingGlass, FaMapLocationDot, FaPlus } from "react-icons/fa6";
@@ -988,6 +989,7 @@ export default function CalendarView({
           home={home}
           distance={distanceFor(selected)}
           photosEnabled={photosEnabled}
+          dayCount={dayGroupSize(selected, events)}
         />
       )}
     </div>

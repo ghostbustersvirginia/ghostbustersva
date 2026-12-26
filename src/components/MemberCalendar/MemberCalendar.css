@@ -1450,6 +1450,12 @@
   cursor: pointer;
 }
 
+/* Public is off while Interest is checked (PRD 023, R4.10). */
+.mc-edit-check.is-disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
 .mc-edit-label {
   display: block;
   margin-bottom: 0.2rem;
@@ -1545,6 +1551,33 @@
 
 .mc-edit-description {
   margin: var(--space-md) 0;
+}
+
+/* The public description and times (PRD 023, R4.2, R4.9). */
+.mc-edit-public {
+  margin: var(--space-md) 0;
+  padding-left: var(--space-sm);
+  border-left: 3px solid #33b679;
+}
+
+.mc-edit-public .mc-edit-description {
+  margin-top: 0;
+}
+
+.mc-edit-public__times {
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.mc-edit-public__times.is-conflict {
+  padding: var(--space-xs);
+  border-radius: var(--radius-md);
+}
+
+.mc-edit-public__times .mc-edit-when__row {
+  align-items: center;
 }
 
 .mc-edit-toolbar {

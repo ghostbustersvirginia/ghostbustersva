@@ -3,6 +3,7 @@ import { matchesSearch } from "../src/lib/member-calendar/filters";
 import { buildEventPatch, findConflicts } from "../src/lib/member-calendar/server/event-edit";
 import type { GoogleEvent } from "../src/lib/member-calendar/server/google-api";
 import { normalizeEvent } from "../src/lib/member-calendar/server/logic";
+import { eventDescription } from "../src/lib/member-calendar/event-draft";
 import {
   composeDescription,
   formatPublicTimes,
@@ -211,33 +212,35 @@ describe("the public block in the feed, search and saves (R2.6)", () => {
     expect(matchesSearch(feed(google()), "say hi")).toBe(true);
   });
 
-  it("checks conflicts against the private part", () => {
-    expect(findConflicts(google(), { description: { from: "Meet at 8.", to: "x" } })).toEqual([]);
-    expect(findConflicts(google(), { description: { from: "Meet at 9.", to: "x" } })).toEqual([
+  it("checks conflicts against the whole description, as the editor builds it (R4.3)", () => {
+    const from = eventDescription(feed(google()));
+    expect(findConflicts(google(), { description: { from, to: "x" } })).toEqual([]);
+    expect(findConflicts(google(), { description: { from: "Meet at 8.", to: "x" } })).toEqual([
       "description",
     ]);
   });
 
-  it("keeps the public block when the private part is edited", () => {
-    const body = buildEventPatch(
-      { description: { from: "Meet at 8.", to: "Meet at 7." } },
-      google(),
-    );
-    const parts = parsePublicDescription(body.description as string);
-    expect(parts).toMatchObject({
+  it("leaves an Interest event's hand-typed block out of the conflict check (R2.7)", () => {
+    const event = google({ summary: "Interest - RVA - Picnic" });
+    const from = eventDescription(feed(event));
+    expect(from).toBe("Meet at 8.");
+    expect(findConflicts(event, { description: { from, to: "x" } })).toEqual([]);
+  });
+
+  it("saves the description the editor sends, public block included", () => {
+    const to = composeDescription({
       isPublic: true,
       privateHtml: "Meet at 7.",
       publicHtml: "Come say hi!",
       publicTimes: { start: "10:00", end: "14:00" },
     });
-  });
-
-  it("keeps a hand-typed block on an Interest event, for when Interest comes off", () => {
-    const body = buildEventPatch(
-      { description: { from: "Meet at 8.", to: "Meet at 7." } },
-      google({ summary: "Interest - RVA - Picnic" }),
-    );
-    expect(parsePublicDescription(body.description as string).publicHtml).toBe("Come say hi!");
+    const body = buildEventPatch({ description: { from: "", to } }, google());
+    expect(parsePublicDescription(body.description as string)).toMatchObject({
+      isPublic: true,
+      privateHtml: "Meet at 7.",
+      publicHtml: "Come say hi!",
+      publicTimes: { start: "10:00", end: "14:00" },
+    });
   });
 
   it("writes only the private part for events that aren't public", () => {

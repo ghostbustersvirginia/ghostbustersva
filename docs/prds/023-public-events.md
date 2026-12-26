@@ -1,6 +1,6 @@
 # PRD 023: Public Events
 
-**Status:** in-progress (phases 0–1 done)
+**Status:** in-progress (phases 0–2 done)
 **Author:** Jonathan Cook
 **Date:** 2026-12-26
 
@@ -103,6 +103,15 @@ and its public description. Nothing is copied yet.
 
 ### Phase 2: editor and New event (R4)
 
+The editor sends the whole description, public block included, as the `description`
+change. Its `from` is built from the event the same way, and the server compares it with
+the Google event's description, rebuilt by the feed's rules (R2.7). Interest events are
+compared without their block. The server saves `to` as sent, replacing phase 1's step
+that put the block back under the private part (R2.6).
+After a save that turns Public on or off, or changes the public text, the server copies
+that to the other days in the group (R4.5) and reports how many in `otherDaysUpdated`.
+"Save and notify" sends no emails when only the public details changed, and says so.
+
 ### Phase 3: the copy sync, colour, images and log (R5, R6, R7, R8)
 
 ## Requirements
@@ -163,10 +172,11 @@ and its public description. Nothing is copied yet.
      `composeDescription({ privateHtml, isPublic, publicHtml, publicTimes }) → html`,
      `parsePublicTimes` and the time formatting.
    - Parsing what `composeDescription` writes gives back the same parts.
-6. **Saving keeps the public block:** the editor's description field is the private
-   part. The save's conflict check compares it with the current private part, and the
-   patch puts the event's current public block back underneath it. That includes a
-   hand-typed block on an Interest event, which takes effect when Interest comes off.
+6. **Saving the description:** the editor's description field is the private part, and
+   the public fields are separate (R4). A save sends the whole description, composed from
+   both (R2.5), and the conflict check compares it with the event's description as the
+   feed reads it. A save that doesn't change the description leaves it alone, so a
+   hand-typed block on an Interest event stays until the description is next saved.
 7. **Event model:** the event feed gains `isPublic`, `publicDescriptionHtml` and
    `publicTimes`. `isPublic` is false for an Interest event, whatever its description says
    (R4.10).
@@ -216,11 +226,15 @@ and its public description. Nothing is copied yet.
      in the event's group**, whatever the editor's scope.
    - The save writes each day's description, keeping each day's private part, and each
      day's own public times (R4.9).
-   - The dialog says so under the toggle: "Applies to all 3 days."
+   - The dialog says so above the public description: "Applies to all 3 days. Each day
+     keeps its own public times." The New event form leaves off the second sentence,
+     since all its days get the same times.
    - The New event form marks every day it creates.
    - A day added to a public group later becomes public on the next sync (R5.11).
 6. **Notify:** "Save and notify" (PRD 018 R6) doesn't mention the public change. The
-   email describes changes members see, and the public text isn't one of them.
+   email describes changes members see, and the public text isn't one of them. If the
+   public details are the only change, nobody is emailed, and the dialog says "Only the
+   public details changed, so no one was emailed."
 7. **Hand-typed markers:** an editor who opens an event marked in Google Calendar sees the
    toggle on, and its public description in the field.
 8. **Public description is required:** with Public on, Save stays disabled until the

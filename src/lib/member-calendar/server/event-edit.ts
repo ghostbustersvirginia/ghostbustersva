@@ -23,6 +23,7 @@ import type {
   FieldChange,
 } from "../types";
 import type { GoogleAttachment, GoogleAttendee, GoogleEvent } from "./google-api";
+import { parseEventTitle } from "../chapters";
 import { composeDescription } from "../public-events";
 import { heroAttachment, heroImageVersion, normalizeEmail, sanitizeDescription } from "./logic";
 import { parsePublicDescription } from "./public-events";
@@ -130,6 +131,16 @@ export function checkValues(values: {
   }
   if (values.description !== undefined && values.description.length > MAX_DESCRIPTION_LENGTH) {
     throw new EditValidationError("The description is too long for Google Calendar.");
+  }
+  if (values.description !== undefined) {
+    const parts = parsePublicDescription(values.description);
+    // A public event needs a public description (PRD 023, R4.8) and can't gauge interest (R4.10).
+    if (parts.isPublic && !parts.publicHtml) {
+      throw new EditValidationError("Public events need a public description.");
+    }
+    if (parts.isPublic && values.title !== undefined && parseEventTitle(values.title).interest) {
+      throw new EditValidationError("Interest events can't be public.");
+    }
   }
 }
 
@@ -286,6 +297,22 @@ const imageVersionOf = (event: GoogleEvent): string | null => {
 
 /* --- Conflicts (R4.4) --------------------------------------------------- */
 
+/**
+ * The description as the feed splits it and the editor rebuilds it (PRD 023,
+ * R2.7, R4.3): Interest events show no public block, so it isn't in here.
+ */
+export function feedDescription(event: Pick<GoogleEvent, "summary" | "description">): string {
+  const parts = parsePublicDescription(event.description, {
+    interest: parseEventTitle(event.summary ?? "").interest,
+  });
+  return composeDescription({
+    privateHtml: parts.privateHtml,
+    isPublic: parts.isPublic,
+    publicHtml: parts.isPublic ? parts.publicHtml : "",
+    publicTimes: parts.isPublic ? parts.publicTimes : null,
+  });
+}
+
 /** An event's editable fields, in the form the editor's `from` values use. */
 export function currentValues(event: GoogleEvent) {
   const allDay = Boolean(event.start?.date && !event.start?.dateTime);
@@ -295,8 +322,8 @@ export function currentValues(event: GoogleEvent) {
     title: (event.summary ?? "").trim(),
     when: start && end ? whenFromEvent(start, end, allDay) : null,
     location: (event.location ?? "").trim(),
-    // The private part: the editor edits that, and the public block is kept (PRD 023, R2.6).
-    description: parsePublicDescription(event.description).privateHtml,
+    // Built as the editor builds its `from`: private part, then the public block (PRD 023, R4.3).
+    description: feedDescription(event),
     image: imageVersionOf(event),
   };
 }
@@ -322,9 +349,8 @@ export function findConflicts(current: GoogleEvent, changes: EventChanges): Even
 /* --- The PATCH body (R4.5, R4.7) ---------------------------------------- */
 
 /**
- * Only the changed fields. Never `attendees`; the description is sanitized
- * first, and `target`'s public block (PRD 023) goes back under the new
- * private part. An image change rewrites `attachments` from `target`'s, with
+ * Only the changed fields. Never `attendees`; the description, public block
+ * included (PRD 023, R4.3), is sanitized first. An image change rewrites `attachments` from `target`'s, with
  * `newHero` (the upload) first, or the hero removed.
  */
 export function buildEventPatch(
@@ -339,12 +365,7 @@ export function buildEventPatch(
   }
   if (changes.title) body.summary = changes.title.to.trim();
   if (changes.location) body.location = changes.location.to.trim();
-  if (changes.description) {
-    const kept = parsePublicDescription(target?.description);
-    // Read without the Interest rule, so a hand-typed block on an Interest event is kept too.
-    const composed = composeDescription({ ...kept, privateHtml: changes.description.to });
-    body.description = sanitizeDescription(composed) ?? "";
-  }
+  if (changes.description) body.description = sanitizeDescription(changes.description.to) ?? "";
   if (changes.when) Object.assign(body, whenToGoogle(changes.when.to));
   return body;
 }

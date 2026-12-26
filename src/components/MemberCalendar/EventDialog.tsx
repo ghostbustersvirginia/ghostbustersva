@@ -35,6 +35,7 @@ import DescriptionEditor from "./EventEditor/DescriptionEditor";
 import DiscardPrompt from "./EventEditor/DiscardPrompt";
 import { EditActions, ScopeChoice } from "./EventEditor/EditActions";
 import EditableHeader from "./EventEditor/EditableHeader";
+import PublicFields from "./EventEditor/PublicFields";
 import EditableLocation from "./EventEditor/EditableLocation";
 import EditableWhen from "./EventEditor/EditableWhen";
 import ImageDialog, { KEEP_IMAGE, type ImageChoice } from "./EventEditor/ImageDialog";
@@ -69,6 +70,8 @@ interface Props {
   notice?: DialogMessage | null;
   /** Photo uploads are set up: started events link to the upload page (PRD 021, R1.4). */
   photosEnabled?: boolean;
+  /** Days in the event's multi-day group, for "Applies to all N days" (PRD 023, R4.5). */
+  dayCount?: number;
 }
 
 export type DialogMessage = { kind: "ok" | "error"; text: string };
@@ -132,6 +135,9 @@ function notifyText(result: EventEditResponse["notified"]): { text: string; prob
   if (result.error) {
     return { text: " The emails couldn't be sent; let people know another way.", problem: true };
   }
+  if (result.publicOnly) {
+    return { text: " Only the public details changed, so no one was emailed.", problem: false };
+  }
   if (result.sent === 0 && result.failed === 0) {
     return { text: " No one had said Yes or Maybe, so no one was emailed.", problem: false };
   }
@@ -177,6 +183,7 @@ export default function EventDialog({
   onCreated,
   notice = null,
   photosEnabled = false,
+  dayCount = 1,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [scope, setScope] = useState<RsvpScope>("single");
@@ -629,6 +636,18 @@ export default function EventDialog({
             problem={problems.description}
             conflict={conflicts.includes("description")}
             onChange={(descriptionHtml) => editor.update({ descriptionHtml })}
+          />
+        )}
+        {editing && draft.isPublic && !draft.interest && (
+          <PublicFields
+            draft={draft}
+            version={editor.descriptionVersion}
+            descriptionProblem={problems.publicDescription}
+            timesProblem={problems.publicTimes}
+            conflict={conflicts.includes("description")}
+            dayCount={creating ? (plannedDayLabels(draft)?.length ?? 1) : dayCount}
+            creating={creating}
+            onChange={editor.update}
           />
         )}
         {!editing && event.descriptionHtml && (

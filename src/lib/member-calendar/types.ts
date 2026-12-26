@@ -175,6 +175,8 @@ export interface EventEditResponse {
   event: CalendarEvent;
   /** Series saves: occurrences whose own value for a changed field was replaced (R4.6). */
   replacedOverrides: number;
+  /** Other days of a multi-day event given the same public settings (PRD 023, R4.5). */
+  otherDaysUpdated: number;
   /** After a time move, whether the RSVPs Google cleared were put back (R5.2). */
   rsvpRestore: "not-needed" | "restored" | "failed";
   /** A new image: whether guests can open it in Google (link sharing, R4.8). */
@@ -188,6 +190,8 @@ export interface NotifyResult {
   sent: number;
   failed: number;
   error?: true;
+  /** Nobody was emailed because only the public details changed (PRD 023, R4.6). */
+  publicOnly?: true;
 }
 
 /** The `event` part of `POST /api/calendar/event-create` (PRD 019, R3.2). */

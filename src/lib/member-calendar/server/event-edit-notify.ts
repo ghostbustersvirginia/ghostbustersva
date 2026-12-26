@@ -7,6 +7,7 @@ import { parseEventTitle } from "../chapters";
 import type { EventChanges, EventWhen } from "../types";
 import type { GoogleEvent } from "./google-api";
 import { normalizeEmail } from "./logic";
+import { parsePublicDescription } from "./public-events";
 
 const GOING = new Set(["accepted", "tentative"]);
 
@@ -79,7 +80,14 @@ export function changeLines(changes: EventChanges): string[] {
     const to = changes.location.to.trim() || "(none)";
     lines.push(`Where: ${from} → ${to}`);
   }
-  if (changes.description) lines.push("The description was updated.");
+  // Only the private part: members don't need to hear about the public text (PRD 023, R4.6).
+  if (
+    changes.description &&
+    parsePublicDescription(changes.description.from).privateHtml !==
+      parsePublicDescription(changes.description.to).privateHtml
+  ) {
+    lines.push("The description was updated.");
+  }
   if (changes.image) {
     lines.push(changes.image.to === "remove" ? "The image was removed." : "The image was updated.");
   }
