@@ -72,11 +72,10 @@ export interface DiscordLinkState {
 }
 
 /**
- * `?discord=` status the link routes redirect back with (PRD 010, R1.3), plus
- * "unlinked", which only the browser sets after an unlink.
+ * `?discord=` status the link routes redirect back with (PRD 010, R1.3). There's
+ * no "unlinked": members change accounts rather than unlink (PRD 024, R1.3).
  */
-export type DiscordLinkStatus =
-  "linked" | "unlinked" | "cancelled" | "expired" | "unavailable" | "error";
+export type DiscordLinkStatus = "linked" | "cancelled" | "expired" | "unavailable" | "error";
 
 export type SessionState =
   | { state: "signed-out"; clientId: string | null }
