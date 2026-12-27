@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phases 0–5 built; R9.2 left)
+**Status:** in-progress (phases 0–5 and R9.2 built)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -203,7 +203,10 @@ account menu.
   marks only. A mark is flagged when the RSVP is now No, removed, unanswered or missing,
   or the event was cancelled.
 
-**Not built:** attendee names linking to profiles (R9.2), which no phase covered.
+**Attendee links (R9.2)**, built after phase 5: the event feed looks up profile slugs for
+every attendee email in one query (`findSlugsByEmail`), next to the name cache, and each
+attendee with a profile carries `slug`. The event dialog links those names. The lookup is
+best effort: when it fails, names show unlinked.
 
 ## Requirements
 

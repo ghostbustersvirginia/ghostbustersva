@@ -2,7 +2,7 @@
  * Member profiles in Neon (PRD 024, R2, R3). These functions take a database and
  * throw; server/profiles.ts wraps them with the site's failure behaviour.
  */
-import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import {
   birthdayProblem,
   birthdayValue,
@@ -444,6 +444,17 @@ async function nameTaken(db: Db, key: string, ownEmail: string): Promise<boolean
     .where(and(eq(memberProfiles.displayNameKey, key), ne(memberProfiles.memberEmail, ownEmail)))
     .limit(1);
   return Boolean(row);
+}
+
+/** Profile addresses by normalized email, for the emails that have a profile (R9.2). */
+export async function findSlugsByEmail(db: Db, emails: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(emails.map(normEmail))];
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({ email: memberProfiles.memberEmail, slug: memberProfiles.slug })
+    .from(memberProfiles)
+    .where(inArray(memberProfiles.memberEmail, unique));
+  return new Map(rows.map((r) => [r.email, r.slug]));
 }
 
 /** The member's effective name (R4.3), or null without a profile. */
