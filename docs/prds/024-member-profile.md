@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** draft
+**Status:** in-progress (phase 0 done)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -47,23 +47,23 @@ attendance so that badges can be counted from it.
 
 ## Decisions
 
-| Question                           | Decision                                                                                                                         |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Who sees profiles?                 | **Signed-in members only.** Only the owner can edit.                                                                             |
-| Discord required?                  | **Yes.** A member without a linked Discord account is sent to link one before using any member page. Unlinking becomes relinking. |
-| Profile identity                   | A **stable profile ID** that never changes. The address can change, and old addresses aren't redirected.                       |
-| Address (slug)                     | The custom slug if set, otherwise the Discord username. Unique across all members.                                               |
-| Display name                       | Optional. When set it replaces the Google name **everywhere**. Whitespace is trimmed and collapsed. Two members can't share a display name. It's checked against other display names, not Google names. |
-| Existing RSVPs after a rename      | Future events the member RSVP'd to are rewritten with the new name. Past events keep the old name.                               |
-| Birthday                           | Month and day required, year optional. Used for an officers' birthday list. No automatic Discord shout-out for now. All members are adults. |
-| Change limits                      | Slug, display name and birthday share one limit: **3 saves, on any days. Once all 3 are used, none until 7 days after the day of the third.** Setting a field the first time doesn't count. |
-| RSVP record                        | A new `member_rsvps` table in Neon, kept forever. No backfill: it starts empty when this ships.                                  |
-| Attendance                         | Self-reported, **per event**, for events the member RSVP'd Yes or Maybe to that started in the last 90 days. A photo is required. |
-| Without an RSVP                    | Can't be marked. This is on purpose, to encourage RSVPs.                                                                         |
-| Review                             | Honour system. Officers get a review list with the photos and can remove a mark.                                                 |
-| Photos not set up                  | Attendance can't be marked. That's acceptable.                                                                                   |
-| What a profile shows               | Display name, Discord username, birthday (month and day) and **events attended count**. Nothing else for now.                    |
-| Achievements                       | A later PRD.                                                                                                                     |
+| Question                      | Decision                                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who sees profiles?            | **Signed-in members only.** Only the owner can edit.                                                                                                                                                    |
+| Discord required?             | **Yes.** A member without a linked Discord account is sent to link one before using any member page. Unlinking becomes relinking.                                                                       |
+| Profile identity              | A **stable profile ID** that never changes. The address can change, and old addresses aren't redirected.                                                                                                |
+| Address (slug)                | The custom slug if set, otherwise the Discord username. Unique across all members.                                                                                                                      |
+| Display name                  | Optional. When set it replaces the Google name **everywhere**. Whitespace is trimmed and collapsed. Two members can't share a display name. It's checked against other display names, not Google names. |
+| Existing RSVPs after a rename | Future events the member RSVP'd to are rewritten with the new name. Past events keep the old name.                                                                                                      |
+| Birthday                      | Month and day required, year optional. Used for an officers' birthday list. No automatic Discord shout-out for now. All members are adults.                                                             |
+| Change limits                 | Slug, display name and birthday share one limit: **3 saves, on any days. Once all 3 are used, none until 7 days after the day of the third.** Setting a field the first time doesn't count.             |
+| RSVP record                   | A new `member_rsvps` table in Neon, kept forever. No backfill: it starts empty when this ships.                                                                                                         |
+| Attendance                    | Self-reported, **per event**, for events the member RSVP'd Yes or Maybe to that started in the last 90 days. A photo is required.                                                                       |
+| Without an RSVP               | Can't be marked. This is on purpose, to encourage RSVPs.                                                                                                                                                |
+| Review                        | Honour system. Officers get a review list with the photos and can remove a mark.                                                                                                                        |
+| Photos not set up             | Attendance can't be marked. That's acceptable.                                                                                                                                                          |
+| What a profile shows          | Display name, Discord username, birthday (month and day) and **events attended count**. Nothing else for now.                                                                                           |
+| Achievements                  | A later PRD.                                                                                                                                                                                            |
 
 ## Scope
 
@@ -90,7 +90,7 @@ attendance so that badges can be counted from it.
 
 ## Phases
 
-### Phase 0: probe (blocks phase 2)
+### Phase 0: probe (done, 2026-12-27)
 
 1. Write an attendee with a custom `displayName` for a **Gmail** account. Read the event
    back as calendar-automation@ and look at the event in the member's own calendar. **Does
@@ -101,7 +101,8 @@ attendance so that badges can be counted from it.
    `responseStatus`, with `sendUpdates=none`. **Is it a silent change, with no email to the
    member?**
 
-Record the answers under **Probe results**.
+`npm run probe:member-profile` (`scripts/member-profile-probe.ts`), on the PRD 012 test
+calendar and accounts. The answers are under **Probe results**.
 
 ### Phase 1: Discord required, profiles and slugs (R1, R2, R3)
 
@@ -143,19 +144,19 @@ It doesn't depend on phases 1–2 and can be built first.
 
 1. Migration `0004_member_profiles` adds `member_profiles`:
 
-   | Column                | Type        | Notes                                                                 |
-   | --------------------- | ----------- | --------------------------------------------------------------------- |
-   | `id`                  | text, PK    | Stable profile ID: 10 random base32 characters, made once, never reused |
-   | `member_email`        | text        | Unique. Normalized email                                              |
-   | `google_name`         | text        | The name from the last Google sign-in                                 |
-   | `display_name`        | text, null  | The member's chosen name (R4)                                         |
-   | `display_name_key`    | text, null  | Lowercase form of `display_name`, **unique**                          |
-   | `slug`                | text        | The current address, **unique** (R3)                                  |
-   | `custom_slug`         | boolean     | True when the member chose the slug                                   |
-   | `birth_month`         | int, null   | 1–12                                                                  |
-   | `birth_day`           | int, null   | 1–31, checked against the month (Feb 29 allowed)                      |
-   | `birth_year`          | int, null   | Optional; 1900 to the current year                                    |
-   | `created_at`, `updated_at` | timestamptz |                                                              |
+   | Column                     | Type        | Notes                                                                   |
+   | -------------------------- | ----------- | ----------------------------------------------------------------------- |
+   | `id`                       | text, PK    | Stable profile ID: 10 random base32 characters, made once, never reused |
+   | `member_email`             | text        | Unique. Normalized email                                                |
+   | `google_name`              | text        | The name from the last Google sign-in                                   |
+   | `display_name`             | text, null  | The member's chosen name (R4)                                           |
+   | `display_name_key`         | text, null  | Lowercase form of `display_name`, **unique**                            |
+   | `slug`                     | text        | The current address, **unique** (R3)                                    |
+   | `custom_slug`              | boolean     | True when the member chose the slug                                     |
+   | `birth_month`              | int, null   | 1–12                                                                    |
+   | `birth_day`                | int, null   | 1–31, checked against the month (Feb 29 allowed)                        |
+   | `birth_year`               | int, null   | Optional; 1900 to the current year                                      |
+   | `created_at`, `updated_at` | timestamptz |                                                                         |
 
 2. `member_profile_changes` records each change for the limits (R2.5) and for history:
    `profile_id`, `field` (`slug` \| `display_name` \| `birthday`), `old_value`,
@@ -222,12 +223,30 @@ It doesn't depend on phases 1–2 and can be built first.
    - the userbar.
 4. The session cookie's `n` carries the effective name. Saving a display name reissues the
    cookie. The periodic group check (`checkedAt`) also refreshes the name, so changes made
-   on another device show up. Depending on probe 1, `displayNameFor` uses our name before
-   `attendee.displayName`.
+   on another device show up. `displayNameFor` keeps its order: Google keeps the name the
+   site writes, for Gmail accounts too (probe 1), so `attendee.displayName` is our name.
 5. **Rewriting RSVPs.** After a rename, a background job finds the member's future events
-   in `member_rsvps` (R6), and patches their attendee `displayName` with
-   `sendUpdates=none` (probe 2). It takes the RSVP sync lock, and it's retried by the
-   daily cron if it fails. Past events keep the old name.
+   in `member_rsvps` (R6) and renames the member on each one. Google ignores a changed
+   `displayName` on an attendee already on the event, by PATCH or PUT (probe 2), so each
+   rename is **two writes**, both with `sendUpdates=none`:
+   1. PATCH the attendee list without the member;
+   2. PATCH it again with the member's attendee object put back, unchanged except for the
+      new `displayName`, so `responseStatus`, `comment` and `additionalGuests` are kept.
+
+   The probe showed this sends no email to anyone and leaves the event on the member's
+   calendar with their answer.
+   - The job holds the RSVP sync lock for both writes, so the sync never sees the member
+     removed, and the removal is never recorded as an RSVP change or a late change.
+   - If the second write fails, it's retried at once, up to 3 times. If it still fails, the
+     job logs an error naming the event and member, and the daily cron puts the member
+     back from `member_rsvps`. This is the one case where a failed write takes the member
+     off an event, so it must be tested.
+   - Events the member answered No to are renamed too, so the name in the guest list
+     matches. Past events keep the old name.
+   - `mergeAttendee` (`logic.ts`) sets the name only when it adds an attendee, so RSVPs
+     made after a rename and before the job finishes keep the old name until the job
+     reaches them.
+
 6. Clearing the display name goes back to the Google name, and the same rewrite runs.
 7. Records already written (late changes, photo descriptions in Google Photos) keep the
    name they were written with.
@@ -348,7 +367,23 @@ It doesn't depend on phases 1–2 and can be built first.
 
 ## Probe results
 
-_Not run yet._
+Run on 2026-12-27 against "GBVA Events (test)", with three Gmail test accounts, one
+Workspace account and a Gmail bystander with no name.
+
+| Step             | What the probe did                                                                                               | Names Google returned                 | Email                            | Calendars                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------- | --------------------------------------------------- |
+| create           | Created the event with each account named and answered, `sendUpdates=all`                                        | As written, Gmail and Workspace alike | One invitation each, as expected | Event added                                         |
+| rename           | PATCH with new names, statuses unchanged, `sendUpdates=none`                                                     | **Old names**, still after 20 s       | None                             | Unchanged                                           |
+| rename-put       | The same through `events.update` (PUT)                                                                           | **Old names**                         | None                             | Unchanged                                           |
+| rename-readd     | PATCH without the test accounts, then PATCH them back with new names and their statuses, both `sendUpdates=none` | **New names**, statuses kept          | **None**, bystander included     | Event still there, with each account's Yes or Maybe |
+| answer in Google | A Gmail account changed its answer to Maybe in Google Calendar                                                   | Site's name kept; status `tentative`  | —                                | —                                                   |
+
+1. **Google keeps the site's `displayName`**, for Gmail accounts too, and keeps it after
+   the member answers in Google Calendar. `displayNameFor` doesn't change (R4.4).
+2. **An attendee's name can't be changed in place.** Google ignores a new `displayName` on
+   an attendee already on the event, by PATCH or PUT. Removing the attendee and adding
+   them back, both silent, renames them with no email and no change on their calendar
+   (R4.5).
 
 ## Notes
 
