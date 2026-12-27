@@ -278,3 +278,40 @@ export const memberProfileChanges = pgTable(
     ),
   ],
 );
+
+/**
+ * The site's own record of RSVPs (PRD 024, R6): one row per member per event
+ * (each occurrence of a series is its own event). Google Calendar stays the
+ * source of truth; this is what attendance marking (R7) reads, kept forever.
+ */
+export const memberRsvps = pgTable(
+  "member_rsvps",
+  {
+    eventId: text("event_id").notNull(),
+    memberEmail: text("member_email").notNull(),
+    /** `none` is a guest who hasn't answered (Google's needsAction). */
+    status: text("status").notNull(),
+    eventTitle: text("event_title").notNull(),
+    /** Midnight America/New_York for all-day events. */
+    eventStart: at("event_start").notNull(),
+    eventEnd: at("event_end").notNull(),
+    /**
+     * For a day of a multi-day event (PRD 017): its normalized base title. Days
+     * with the same title starting within 6 days are one event (R7.2).
+     */
+    dayGroupTitle: text("day_group_title"),
+    cancelled: boolean("cancelled").notNull().default(false),
+    source: text("source").notNull(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "member_rsvps_pkey", columns: [t.eventId, t.memberEmail] }),
+    index("member_rsvps_member_idx").on(t.memberEmail, t.eventStart),
+    index("member_rsvps_start_idx").on(t.eventStart),
+    check(
+      "member_rsvps_status_check",
+      sql`${t.status} in ('yes', 'maybe', 'no', 'none', 'removed')`,
+    ),
+    check("member_rsvps_source_check", sql`${t.source} in ('site', 'google')`),
+  ],
+);
