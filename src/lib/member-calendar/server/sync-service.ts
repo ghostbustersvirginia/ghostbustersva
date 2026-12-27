@@ -17,6 +17,7 @@ import {
 } from "./google-api";
 import { diffEventSnapshot, normalizeEmail, personAttendees } from "./logic";
 import type { LateChangeRecord } from "./records";
+import { checkVanishedEvents, recordRsvps, refreshSeenEvents } from "./rsvp-record";
 import {
   appendLateChanges,
   getMemberNames,
@@ -36,8 +37,10 @@ export async function syncRecentEvents(): Promise<{ events: number; lateChanges:
   const timeMin = new Date(now - SYNC_PAST_DAYS * DAY_MS).toISOString();
   const timeMax = new Date(now + SYNC_FUTURE_DAYS * DAY_MS).toISOString();
 
-  return withSyncLock(async () => {
+  let seenIds = new Set<string>();
+  const result = await withSyncLock(async () => {
     const events: GoogleEvent[] = await listCalendarEvents(calendarId, timeMin, timeMax);
+    seenIds = new Set(events.map((e) => e.id));
     const snapshots = await getSnapshots(events.map((e) => e.id));
     const excludedEmails = memberEnv.groupAddresses();
     const names = await getMemberNames(
@@ -74,10 +77,23 @@ export async function syncRecentEvents(): Promise<{ events: number; lateChanges:
 
     await writeSnapshots(updates);
     await appendLateChanges(lateChanges);
+    // RSVPs made in Google Calendar, and changes to recorded events (PRD 024, R6.2, R6.3).
+    const byId = new Map(events.map((e) => [e.id, e]));
+    await recordRsvps(
+      updates.flatMap((u) => {
+        const event = byId.get(u.eventId);
+        return event ? [{ event, email: u.email, status: u.status }] : [];
+      }),
+      "google",
+    );
+    await refreshSeenEvents(events);
     // After the snapshot write, and after the response (R6.3).
     scheduleDiscordSync(discordJobs, events);
     return { events: events.length, lateChanges: lateChanges.length };
   }, 15_000);
+  // Google lookups, so after the lock (PRD 024, R6.3).
+  await checkVanishedEvents(calendarId, seenIds, new Date(timeMin), new Date(timeMax));
+  return result;
 }
 
 /** Creates a fresh push channel and stops the previous one. */

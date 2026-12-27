@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phases 0–2 built)
+**Status:** in-progress (phases 0–3 built)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -155,6 +155,15 @@ Built:
 Ships before phase 4 and, ideally, as early as possible, since it starts with no history.
 It doesn't depend on phases 1–2 and can be built first.
 
+Built: migration `0005_member_rsvps`, `db/member-rsvps.ts`, and `server/rsvp-record.ts`,
+called from `applyRsvp` and `syncRecentEvents` (R6). It starts empty, with no backfill.
+
+**Not built:** the daily cron repair for a member the rename job left off an event (R4.5).
+A `removed` row can't tell that apart from an officer removing the member in Google, since
+the sync records both the same way. A repair needs its own record of the failed re-add,
+written by the rename job. Until then the job logs the event, the member and the answer
+to put back.
+
 ### Phase 4: birthday and birthday list (R5)
 
 ### Phase 5: attendance and the review list (R7, R8)
@@ -285,9 +294,9 @@ It doesn't depend on phases 1–2 and can be built first.
      change. RSVPs and the sync can run between events.
    - If the second write fails, it's retried 3 more times, working from a fresh copy of
      the event after an ETag conflict. If it still fails, the job logs an error naming
-     the event, the member and the answer to put back. Once phase 3 ships, the daily
-     cron can put the member back from `member_rsvps`. This is the one case where a
-     failed write takes the member off an event.
+     the event, the member and the answer to put back, for an officer to fix by hand
+     (see phase 3 for why `member_rsvps` can't drive a repair). This is the one case
+     where a failed write takes the member off an event.
    - If the first write fails, nothing has changed, and the event is reported as failed.
    - Events the member answered No to are renamed too, so the name in the guest list
      matches. Past events keep the old name.
@@ -315,20 +324,33 @@ It doesn't depend on phases 1–2 and can be built first.
 ### R6. RSVP record
 
 1. Migration `0005_member_rsvps` adds `member_rsvps`. The primary key is
-   (`event_id`, `member_email`). Columns: `status` (`yes` \| `maybe` \| `no` \|
-   `removed`), `event_title`, `event_start` (timestamptz; midnight America/New_York for
-   all-day events), `event_end`, `day_group_key` (null unless multi-day, PRD 017),
-   `source` (`site` \| `google`), `updated_at`.
+   (`event_id`, `member_email`); each occurrence of a series is its own event. Columns:
+   - `status`: `yes` \| `maybe` \| `no` \| `none` \| `removed`. `none` is a guest who
+     hasn't answered (Google's `needsAction`), for example one an officer added in Google
+     Calendar.
+   - `event_title`: without the chapter prefix.
+   - `event_start` and `event_end`, as timestamptz. An all-day event is at midnight
+     America/New_York.
+   - `day_group_title`: for a day of a multi-day event (PRD 017), its normalized base
+     title, otherwise null. A key for the whole group would need every day at once, which
+     an RSVP doesn't have, so R7.2 groups days by this title and the 6-day rule instead.
+   - `cancelled` (default false), `source` (`site` \| `google`) and `updated_at`.
 2. Written by upsert:
    - **on the site:** after each instance in `applyRsvp`, alongside
      `recordRsvpSideEffects`;
    - **from Google:** when the sync detects a status change (the `rsvp-status:*`
      comparison), for RSVPs made in Google Calendar.
-3. An event's title and times are updated when the sync sees them change. A cancelled
-   event stays in the table and is marked `cancelled = true` (column, default false).
-4. A failed write is logged and doesn't fail the RSVP (PRD 022: log a warning and carry
-   on).
-5. Index (`member_email`, `event_start`) for the attendance list.
+3. **Keeping events current.** Each sync pass updates the title, times and day group of
+   recorded events it lists, in one statement that touches only rows that differ.
+   - After the pass, and outside its lock because it calls Google, it looks up recorded
+     events in its window that it didn't list, up to 25 per pass.
+   - An event that's gone or cancelled is marked `cancelled = true`, and its rows stay.
+     One that moved out of the window gets its new times.
+   - An event that comes back is un-cancelled by the next pass that lists it.
+4. A failed write is logged and doesn't fail the RSVP or the sync (PRD 022: log a warning
+   and carry on).
+5. Index (`member_email`, `event_start`) for the attendance list, and `event_start` for
+   the sync's window.
 
 ### R7. Marking attendance
 
@@ -336,8 +358,9 @@ It doesn't depend on phases 1–2 and can be built first.
    `attendance_key`, `event_id` (the day or occurrence marked), `upload_id` (FK
    `photo_uploads`), `marked_at`, `removed_at`, `removed_by`, `removed_reason`. Unique
    (`member_email`, `attendance_key`) among rows where `removed_at` is null.
-2. **Per event:** `attendance_key` is the `day_group_key` for a multi-day event, so a
-   weekend convention counts once. Otherwise it's the event ID, so each occurrence of a
+2. **Per event:** for a multi-day event, `attendance_key` is the event ID of the group's
+   first day. The group is the member's rows with the same `day_group_title` starting
+   within 6 days of each other (PRD 017's rule), so a weekend convention counts once. Otherwise it's the event ID, so each occurrence of a
    series counts separately.
 3. **Eligible events:** in `member_rsvps`, status `yes` or `maybe`, not cancelled,
    started (PRD 021, R1.3), and started within the last 90 days. Not already marked.

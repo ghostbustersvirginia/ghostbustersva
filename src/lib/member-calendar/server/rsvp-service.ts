@@ -29,6 +29,7 @@ import {
   statusOf,
 } from "./logic";
 import { REMOVED, type LateChangeRecord, type SnapshotStatus } from "./records";
+import { recordRsvps } from "./rsvp-record";
 import {
   appendLateChanges,
   deleteFingerprint,
@@ -242,4 +243,9 @@ async function recordRsvpSideEffects(results: InstanceResult[], member: Member):
     results.map(({ event, next }) => ({ eventId: event.id, email: member.email, status: next })),
   );
   await appendLateChanges(lateChanges);
+  // The site's own RSVP record (PRD 024, R6.2).
+  await recordRsvps(
+    results.map(({ event, next }) => ({ event, email: member.email, status: next })),
+    "site",
+  );
 }
