@@ -41,6 +41,7 @@ import {
   ensureProfile,
   findEffectiveName,
   findProfileByEmail,
+  findSlugsByEmail,
   isUniqueViolation,
   updateProfile,
   updateSlug,
@@ -58,6 +59,7 @@ import {
   slugProblem,
 } from "../src/lib/member-calendar/profile";
 import { requireMember } from "../src/lib/member-calendar/server/http";
+import { lookupProfileSlugs } from "../src/lib/member-calendar/server/profiles";
 import {
   decodeSession,
   encodeSession,
@@ -755,5 +757,24 @@ describe("PATCH /api/profile with a display name", () => {
     expect((await patch({ displayName: "!!" })).status).toBe(400);
     expect((await patch({})).status).toBe(400);
     expect((await patch({ displayName: 3 })).status).toBe(400);
+  });
+});
+
+describe("profile addresses for attendee links (R9.2)", () => {
+  it("maps emails with a profile to their slug, case ignored", async () => {
+    await link("egon@gmail.com", "spengler");
+    await ensureProfile(pg.db, { email: "egon@gmail.com", googleName: "Egon" });
+    const slugs = await findSlugsByEmail(pg.db, [
+      "Egon@Gmail.com",
+      "nobody@gmail.com",
+      "egon@gmail.com",
+    ]);
+    expect([...slugs]).toEqual([["egon@gmail.com", "spengler"]]);
+    expect(await findSlugsByEmail(pg.db, [])).toEqual(new Map());
+  });
+
+  it("an empty map when the lookup fails, so names just aren't linked", async () => {
+    await pg.db.execute("drop table member_profiles cascade");
+    expect(await lookupProfileSlugs(["egon@gmail.com"])).toEqual(new Map());
   });
 });

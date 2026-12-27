@@ -165,6 +165,8 @@ export interface NormalizeContext {
   excludedEmails?: readonly string[];
   viewerEmail: string;
   storedNames: Map<string, string>;
+  /** Profile addresses by normalized email (PRD 024, R9.2). */
+  profileSlugs?: ReadonlyMap<string, string>;
   /** Fingerprint stored when the viewer last RSVP'd, if any. */
   storedFingerprint?: string;
   /** Google Maps short links resolved to full URLs (server-side). */
@@ -193,11 +195,16 @@ export function normalizeEvent(event: GoogleEvent, ctx: NormalizeContext): Calen
   const people = personAttendees(event, ctx.calendarId, ctx.excludedEmails);
 
   const attendees: AttendeeSummary[] = people
-    .map((a) => ({
-      name: displayNameFor(a, ctx.storedNames),
-      status: toResponseStatus(a.responseStatus),
-      isMe: normalizeEmail(a.email) === viewer,
-    }))
+    .map((a) => {
+      const email = normalizeEmail(a.email);
+      const slug = ctx.profileSlugs?.get(email);
+      return {
+        name: displayNameFor(a, ctx.storedNames),
+        status: toResponseStatus(a.responseStatus),
+        isMe: email === viewer,
+        ...(slug ? { slug } : {}),
+      };
+    })
     .filter((a) => a.status !== "needsAction" || a.isMe)
     .sort(
       (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name),

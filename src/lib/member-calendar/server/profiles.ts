@@ -8,6 +8,7 @@ import { getDb, warnDb } from "../../db/client";
 import {
   ensureProfile,
   findEffectiveName,
+  findSlugsByEmail,
   profileAllowance,
   rowBirthday,
   type ProfileRow,
@@ -47,6 +48,20 @@ export async function lookupEffectiveName(email: string): Promise<string | null>
   } catch (error) {
     warnDb("lookupEffectiveName", error);
     return null;
+  }
+}
+
+/**
+ * Profile addresses for attendee links (R9.2). Best effort: an empty map
+ * without a database or when the lookup fails, so names just aren't linked.
+ */
+export async function lookupProfileSlugs(emails: string[]): Promise<Map<string, string>> {
+  try {
+    const db = getDb();
+    return db ? await findSlugsByEmail(db, emails) : new Map();
+  } catch (error) {
+    warnDb("lookupProfileSlugs", error);
+    return new Map();
   }
 }
 

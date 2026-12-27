@@ -475,6 +475,25 @@ describe("normalizeEvent (R2)", () => {
     expect(result.rsvpAllowed).toBe(true);
   });
 
+  it("gives attendees with a profile its address, and no one else (PRD 024, R9.2)", () => {
+    const event = gEvent({
+      attendees: [
+        { email: "Pal@Gmail.com", responseStatus: "accepted", displayName: "Pal" },
+        { email: "anon@gmail.com", responseStatus: "declined" },
+      ],
+    });
+    const result = normalizeEvent(event, {
+      calendarId: CAL,
+      viewerEmail: "me@gmail.com",
+      storedNames: new Map(),
+      profileSlugs: new Map([["pal@gmail.com", "pal"]]),
+    });
+    expect(result.attendees).toEqual([
+      { name: "Pal", status: "accepted", isMe: false, slug: "pal" },
+      { name: "anon", status: "declined", isMe: false },
+    ]);
+  });
+
   it("leaves invited group addresses out of attendees and counts", () => {
     const event = gEvent({
       attendees: [

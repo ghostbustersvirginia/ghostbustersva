@@ -17,6 +17,8 @@ export interface AttendeeSummary {
   name: string;
   status: GoogleResponseStatus;
   isMe: boolean;
+  /** The attendee's profile address (PRD 024, R9.2); absent without a profile. */
+  slug?: string;
 }
 
 export interface CalendarEvent {
