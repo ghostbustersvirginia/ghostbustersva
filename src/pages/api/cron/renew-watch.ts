@@ -1,12 +1,14 @@
 /**
  * Daily Vercel cron: renew the Google Calendar push channel and run a sync
- * as a safety net for missed notifications (PRD 008, R7.5).
+ * as a safety net for missed notifications (PRD 008, R7.5). It also puts
+ * back members a rename left off an event (PRD 024, R4.5).
  */
 import type { APIRoute } from "astro";
 import { timingSafeEqual } from "node:crypto";
 import { memberEnv } from "../../../lib/member-calendar/server/env";
 import { json } from "../../../lib/member-calendar/server/http";
 import { syncPublicEvents } from "../../../lib/member-calendar/server/public-copy-service";
+import { repairRenames } from "../../../lib/member-calendar/server/rename-repair";
 import {
   renewWatchChannel,
   syncRecentEvents,
@@ -39,6 +41,12 @@ export const GET: APIRoute = async ({ request }) => {
   } catch (error) {
     console.error("[public-events] cron sync failed:", error);
     result.publicEvents = "failed";
+  }
+  try {
+    result.renameRepairs = await repairRenames();
+  } catch (error) {
+    console.error("[profile] rename repairs failed:", error);
+    result.renameRepairs = "failed";
   }
   try {
     result.channel = await renewWatchChannel();

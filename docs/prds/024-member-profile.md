@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phases 0–5 and R9.2 built)
+**Status:** built (phases 0–5, R9.2 and the rename repair); not yet deployed
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -158,11 +158,10 @@ It doesn't depend on phases 1–2 and can be built first.
 Built: migration `0005_member_rsvps`, `db/member-rsvps.ts`, and `server/rsvp-record.ts`,
 called from `applyRsvp` and `syncRecentEvents` (R6). It starts empty, with no backfill.
 
-**Not built:** the daily cron repair for a member the rename job left off an event (R4.5).
-A `removed` row can't tell that apart from an officer removing the member in Google, since
-the sync records both the same way. A repair needs its own record of the failed re-add,
-written by the rename job. Until then the job logs the event, the member and the answer
-to put back.
+**The rename repair (R4.5)** isn't driven from `member_rsvps`: a `removed` row can't tell a
+failed rename apart from an officer removing the member in Google, since the sync records
+both the same way. It has its own table, built after phase 5: migration
+`0007_member_rename_repairs`, `db/rename-repairs.ts` and `server/rename-repair.ts`.
 
 ### Phase 4: birthday and birthday list (R5)
 
@@ -334,9 +333,18 @@ best effort: when it fails, names show unlinked.
      change. RSVPs and the sync can run between events.
    - If the second write fails, it's retried 3 more times, working from a fresh copy of
      the event after an ETag conflict. If it still fails, the job logs an error naming
-     the event, the member and the answer to put back, for an officer to fix by hand
-     (see phase 3 for why `member_rsvps` can't drive a repair). This is the one case
-     where a failed write takes the member off an event.
+     the event, the member and the answer to put back, and records the member's attendee
+     entry in `member_rename_repairs`. This is the one case where a failed write takes the
+     member off an event.
+   - **The daily cron** (`/api/cron/renew-watch`) puts recorded members back, oldest
+     first, one write each under the sync lock with `sendUpdates=none`, using the
+     member's current name. A repair is closed when the member is back (`readded`), is
+     already on the event again (`already_back`, for example after a new RSVP), or the
+     event is cancelled or deleted (`gone`) or over (`past`). After 7 failed days it's
+     closed as `gave_up` with an error naming the answer to put back by hand. If the
+     repair can't be recorded, the job's log says to add the member back by hand.
+   - Between the rename and the repair, the sync sees the member gone and then back, and
+     records both as RSVP changes from Google. That's acceptable for a rare failure.
    - If the first write fails, nothing has changed, and the event is reported as failed.
    - Events the member answered No to are renamed too, so the name in the guest list
      matches. Past events keep the old name.
