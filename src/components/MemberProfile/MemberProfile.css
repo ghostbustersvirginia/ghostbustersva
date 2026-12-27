@@ -98,6 +98,64 @@
   color: var(--color-text-muted);
 }
 
+.mpr-birthday {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.mpr-birthday legend {
+  padding: 0;
+  margin-block-end: var(--space-sm);
+}
+
+.mpr-birthday__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.mpr-birthday__field {
+  display: grid;
+  gap: 2px;
+}
+
+.mpr-birthday__label {
+  font-size: 0.875rem;
+}
+
+.mpr-birthday__year {
+  inline-size: 6ch;
+}
+
+/* The officers' birthday list (R5.3). */
+.mpr-birthdays {
+  inline-size: 100%;
+  border-collapse: collapse;
+  margin-block: var(--space-md);
+}
+
+.mpr-birthdays th,
+.mpr-birthdays td {
+  padding: var(--space-xs) var(--space-sm);
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.mpr-birthdays__today td {
+  font-weight: 600;
+  background: var(--color-surface-alt, var(--color-surface));
+}
+
+.mpr-birthdays__heading {
+  margin-block: var(--space-md) 0;
+  font-family: var(--font-heading);
+}
+
 @media (max-width: 480px) {
   .mpr-facts {
     grid-template-columns: 1fr;

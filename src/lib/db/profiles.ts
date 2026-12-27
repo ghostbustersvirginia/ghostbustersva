@@ -2,8 +2,10 @@
  * Member profiles in Neon (PRD 024, R2, R3). These functions take a database and
  * throw; server/profiles.ts wraps them with the site's failure behaviour.
  */
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import {
+  birthdayProblem,
+  birthdayValue,
   changeAllowance,
   displayNameKey,
   displayNameProblem,
@@ -14,6 +16,8 @@ import {
   slugProblem,
   normalizeDisplayName,
   normalizeSlug,
+  type Birthday,
+  type BirthdayProblem,
   type ChangeAllowance,
   type DisplayNameProblem,
   type ProfileUpdateRequest,
@@ -31,7 +35,16 @@ export interface ProfileRow {
   slug: string;
   customSlug: boolean;
   discordUsername: string | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+  birthYear: number | null;
 }
+
+/** The row's birthday (R5), or null when none is set. */
+export const rowBirthday = (row: ProfileRow): Birthday | null =>
+  row.birthMonth === null || row.birthDay === null
+    ? null
+    : { month: row.birthMonth, day: row.birthDay, year: row.birthYear };
 
 const selection = {
   id: memberProfiles.id,
@@ -41,6 +54,9 @@ const selection = {
   slug: memberProfiles.slug,
   customSlug: memberProfiles.customSlug,
   discordUsername: discordLinks.username,
+  birthMonth: memberProfiles.birthMonth,
+  birthDay: memberProfiles.birthDay,
+  birthYear: memberProfiles.birthYear,
 };
 
 async function findWhere(db: Db, where: ReturnType<typeof eq>): Promise<ProfileRow | null> {
@@ -238,6 +254,9 @@ export async function ensureProfile(
         slug,
         customSlug: false,
         discordUsername,
+        birthMonth: null,
+        birthDay: null,
+        birthYear: null,
       };
     } catch (error) {
       // Another request made it first, or took the slug: look again.
@@ -271,9 +290,10 @@ export type ProfileUpdate =
   | { ok: false; error: "slug_taken" }
   | { ok: false; error: "name_invalid"; problem: DisplayNameProblem }
   | { ok: false; error: "name_taken" }
+  | { ok: false; error: "birthday_invalid"; problem: BirthdayProblem }
   | { ok: false; error: "change_limited"; allowance: ChangeAllowance };
 
-type Field = "slug" | "display_name";
+type Field = "slug" | "display_name" | "birthday";
 interface Change {
   field: Field;
   oldValue: string | null;
@@ -283,7 +303,7 @@ interface Change {
 }
 
 /**
- * One profile save (R2.5): any of slug and display name. A save that changes
+ * One profile save (R2.5): any of slug, display name and birthday. A save that changes
  * anything counted is one submission, however many fields it changes.
  *
  * - **Slug** (R3.5, R3.6): a custom slug, or null to go back to the default.
@@ -292,6 +312,8 @@ interface Change {
  * - **Display name** (R4): normalized (R4.1), unique among display names, case
  *   ignored (R4.2), or null to go back to the Google name (R4.6). Setting one
  *   when there was none is free; changing or clearing one counts.
+ * - **Birthday** (R5): month and day, optional year, or null to remove it. The
+ *   same rule: the first one is free; changing or removing it counts.
  */
 export async function updateProfile(
   db: Db,
@@ -358,6 +380,23 @@ export async function updateProfile(
     }
   }
 
+  if (update.birthday !== undefined) {
+    const value = update.birthday;
+    if (value !== null) {
+      const problem = birthdayProblem(value, now.getTime());
+      if (problem) return { ok: false, error: "birthday_invalid", problem };
+    }
+    const current = rowBirthday(profile);
+    const oldValue = current && birthdayValue(current);
+    const newValue = value && birthdayValue(value);
+    if (oldValue !== newValue) {
+      next.birthMonth = set.birthMonth = value?.month ?? null;
+      next.birthDay = set.birthDay = value?.day ?? null;
+      next.birthYear = set.birthYear = value?.year ?? null;
+      changes.push({ field: "birthday", oldValue, newValue, counted: current !== null });
+    }
+  }
+
   if (changes.length === 0) return { ok: true, profile, changed: false };
 
   if (changes.some((c) => c.counted)) {
@@ -416,4 +455,13 @@ export async function findEffectiveName(db: Db, email: string): Promise<string |
     .limit(1);
   if (!row) return null;
   return row.displayName?.trim() || row.googleName.trim() || null;
+}
+
+/** Every profile with a birthday, for the officers' list (R5.3). */
+export async function listBirthdayProfiles(db: Db): Promise<ProfileRow[]> {
+  return db
+    .select(selection)
+    .from(memberProfiles)
+    .leftJoin(discordLinks, eq(discordLinks.memberEmail, memberProfiles.memberEmail))
+    .where(isNotNull(memberProfiles.birthMonth));
 }

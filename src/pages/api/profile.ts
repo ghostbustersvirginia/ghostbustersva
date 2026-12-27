@@ -1,7 +1,8 @@
 /**
  * Member profiles (PRD 024, R3, R4, R10). Members only; only the owner can edit.
  *  GET   ?slug=<slug|me>          → { ok, profile }
- *  PATCH { slug?, displayName? }  → { ok, profile }; null goes back to the default
+ *  PATCH { slug?, displayName?, birthday? } → { ok, profile }; null goes back
+ *        to the default, or removes the birthday
  *
  * A new display name is the member's name everywhere (R4.3): the save reissues
  * the session cookie, updates the name cache, and renames the member on their
@@ -12,8 +13,10 @@ import { waitUntil } from "@vercel/functions";
 import { getDb } from "../../lib/db/client";
 import { findProfileBySlug, updateProfile } from "../../lib/db/profiles";
 import {
+  BIRTHDAY_PROBLEMS,
   DISPLAY_NAME_PROBLEMS,
   SLUG_PROBLEMS,
+  type Birthday,
   type ProfileResponse,
   type ProfileUpdateRequest,
 } from "../../lib/member-calendar/profile";
@@ -37,6 +40,18 @@ import { saveMemberName } from "../../lib/member-calendar/server/store";
 import { checkRateLimit } from "../../lib/rate-limit";
 
 export const prerender = false;
+
+/** `{ month, day, year? }` with whole numbers, or null; anything else throws. */
+function birthdayField(value: unknown): Birthday | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "object") throw new Error("bad birthday");
+  const { month, day, year } = value as Record<string, unknown>;
+  const whole = (n: unknown) => typeof n === "number" && Number.isInteger(n);
+  if (!whole(month) || !whole(day) || !(year === undefined || year === null || whole(year))) {
+    throw new Error("bad birthday");
+  }
+  return { month: month as number, day: day as number, year: (year as number | undefined) ?? null };
+}
 
 const unavailable = () =>
   apiError("profiles_unavailable", 503, "Profiles aren't available right now. Try again later.");
@@ -80,8 +95,12 @@ export const PATCH: APIRoute = async ({ request }) => {
       if (value === undefined || value === null || typeof value === "string") return value;
       throw new Error("bad field");
     };
-    body = { slug: field(data.slug), displayName: field(data.displayName) };
-    if (body.slug === undefined && body.displayName === undefined) throw new Error("empty");
+    body = {
+      slug: field(data.slug),
+      displayName: field(data.displayName),
+      birthday: birthdayField(data.birthday),
+    };
+    if (Object.values(body).every((v) => v === undefined)) throw new Error("empty");
   } catch {
     return apiError("invalid_request", 400);
   }
@@ -114,6 +133,8 @@ export const PATCH: APIRoute = async ({ request }) => {
           return apiError("name_invalid", 400, DISPLAY_NAME_PROBLEMS[result.problem]);
         case "name_taken":
           return apiError("name_taken", 409, "Another member uses that name.");
+        case "birthday_invalid":
+          return apiError("birthday_invalid", 400, BIRTHDAY_PROBLEMS[result.problem]);
         case "change_limited":
           return json(
             {

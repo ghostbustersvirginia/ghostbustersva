@@ -1,40 +1,33 @@
 /**
  * Member profile island (PRD 024, R10). Same sign-in as the member calendar.
  * Shows any member's profile; the member's own has Edit, for the display name
- * (R4) and the address (R3). The birthday joins the form in phase 4.
+ * (R4), the address (R3) and the birthday (R5).
  */
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { FaDiscord } from "react-icons/fa6";
 import {
+  BIRTH_YEAR_MIN,
+  BIRTHDAY_PROBLEMS,
+  birthdayProblem,
+  birthdayValue,
+  DAYS_IN_MONTH,
   DISPLAY_NAME_MAX,
   DISPLAY_NAME_PROBLEMS,
   displayNameProblem,
+  formatBirthday,
+  MONTH_NAMES,
   normalizeDisplayName,
   normalizeSlug,
   profileUrl,
   SLUG_MAX,
   SLUG_PROBLEMS,
   slugProblem,
+  type Birthday,
   type ProfileUpdateRequest,
   type ProfileView,
 } from "../../lib/member-calendar/profile";
-import type { SessionState } from "../../lib/member-calendar/types";
-import {
-  ApiRequestError,
-  fetchProfile,
-  getSession,
-  isDiscordRequired,
-  saveProfile,
-  signIn,
-  signOut,
-} from "../MemberCalendar/api";
-import DiscordRequiredPanel from "../MemberCalendar/DiscordRequiredPanel";
-import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "../MemberCalendar/discord-status";
-import { forgetGoogleAccount } from "../MemberCalendar/google-identity";
-import NotMemberPanel from "../MemberCalendar/NotMemberPanel";
-import SignInPanel from "../MemberCalendar/SignInPanel";
-import "../MemberCalendar/MemberCalendar.css";
-import "./MemberProfile.css";
+import { ApiRequestError, fetchProfile, saveProfile } from "../MemberCalendar/api";
+import MemberGate, { ErrorPanel, LoadingPanel } from "./MemberGate";
 
 type ProfileState =
   | { kind: "loading" }
@@ -59,49 +52,23 @@ function allowanceText(profile: ProfileView): string | null {
 }
 
 export default function ProfileApp({ slug }: { slug: string }) {
-  const [session, setSession] = useState<SessionState | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [signInError, setSignInError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [state, setState] = useState<ProfileState>({ kind: "loading" });
-  const [discordStatus] = useState(takeDiscordStatus);
-
-  useEffect(() => {
-    getSession()
-      .then(setSession)
-      .catch((e: Error) => setLoadError(e.message));
-  }, []);
-
-  const toSignedOut = useCallback((message?: string) => {
-    forgetGoogleAccount();
-    if (message) setSignInError(message);
-    setSession((s) => ({ state: "signed-out", clientId: s?.clientId ?? null }));
-  }, []);
-
-  const handleAuthError = useCallback(
-    (error: unknown) => {
-      if (isDiscordRequired(error)) {
-        setSession((s) =>
-          s?.state === "member" ? { ...s, discord: { ...s.discord, username: null } } : s,
-        );
-        return true;
-      }
-      if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
-        toSignedOut(error.message);
-        return true;
-      }
-      return false;
-    },
-    [toSignedOut],
+  return (
+    <MemberGate intro="Member profiles are for signed-in members.">
+      {({ onAuthError }) => <ProfileLoader slug={slug} onAuthError={onAuthError} />}
+    </MemberGate>
   );
+}
 
-  const needsDiscord =
-    session?.state === "member" && session.discord.enabled && !session.discord.username;
-  const isMember = session?.state === "member" && !needsDiscord;
+function ProfileLoader({
+  slug,
+  onAuthError,
+}: {
+  slug: string;
+  onAuthError: (error: unknown) => boolean;
+}) {
+  const [state, setState] = useState<ProfileState>({ kind: "loading" });
 
   useEffect(() => {
-    if (!isMember) return;
-    setState({ kind: "loading" });
     fetchProfile(slug)
       .then(({ profile }) => {
         setState({ kind: "ok", profile });
@@ -111,77 +78,13 @@ export default function ProfileApp({ slug }: { slug: string }) {
         }
       })
       .catch((e) => {
-        if (handleAuthError(e)) return;
+        if (onAuthError(e)) return;
         if (e instanceof ApiRequestError && e.status === 404) setState({ kind: "missing" });
         else setState({ kind: "error", message: e instanceof Error ? e.message : String(e) });
       });
-  }, [isMember, slug, handleAuthError]);
+  }, [slug, onAuthError]);
 
-  const handleCredential = useCallback(async (credential: string) => {
-    setBusy(true);
-    setSignInError(null);
-    try {
-      setSession(await signIn(credential));
-    } catch (e) {
-      setSignInError(e instanceof Error ? e.message : "Sign-in failed. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const handleSignOut = useCallback(async () => {
-    try {
-      await signOut();
-    } finally {
-      toSignedOut();
-    }
-  }, [toSignedOut]);
-
-  if (loadError) {
-    return (
-      <div className="mc-panel" role="alert">
-        <p className="mc-alert mc-alert--error">{loadError}</p>
-        <button type="button" className="mc-btn" onClick={() => window.location.reload()}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (!session || (isMember && state.kind === "loading")) {
-    return (
-      <div className="mc-panel" aria-busy="true">
-        <p className="mc-panel__text">Loading…</p>
-      </div>
-    );
-  }
-  if (session.state === "signed-out") {
-    return (
-      <SignInPanel
-        clientId={session.clientId}
-        onCredential={handleCredential}
-        busy={busy}
-        error={signInError}
-        intro="Member profiles are for signed-in members."
-      />
-    );
-  }
-  if (session.state === "not-member") {
-    return (
-      <NotMemberPanel
-        email={session.email}
-        request={session.request}
-        onSwitchAccount={handleSignOut}
-      />
-    );
-  }
-  if (needsDiscord) {
-    return (
-      <DiscordRequiredPanel
-        notice={discordStatus ? DISCORD_STATUS_MESSAGES[discordStatus] : null}
-        onSignOut={handleSignOut}
-      />
-    );
-  }
+  if (state.kind === "loading") return <LoadingPanel />;
   if (state.kind === "missing") {
     // Never hints at whether the address used to exist (R3.7).
     return (
@@ -198,17 +101,7 @@ export default function ProfileApp({ slug }: { slug: string }) {
       </div>
     );
   }
-  if (state.kind === "error") {
-    return (
-      <div className="mc-panel" role="alert">
-        <p className="mc-alert mc-alert--error">{state.message}</p>
-        <button type="button" className="mc-btn" onClick={() => window.location.reload()}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (state.kind !== "ok") return null;
+  if (state.kind === "error") return <ErrorPanel message={state.message} />;
 
   return (
     <ProfileCard
@@ -217,7 +110,7 @@ export default function ProfileApp({ slug }: { slug: string }) {
         setState({ kind: "ok", profile });
         window.history.replaceState(window.history.state, "", profileUrl(profile.slug));
       }}
-      onAuthError={handleAuthError}
+      onAuthError={onAuthError}
     />
   );
 }
@@ -252,6 +145,12 @@ function ProfileCard({
         <dd>
           <a href={profileUrl(profile.slug)}>{address}</a>
         </dd>
+        {profile.birthday && (
+          <>
+            <dt>Birthday</dt>
+            <dd>{formatBirthday(profile.birthday)}</dd>
+          </>
+        )}
       </dl>
 
       {saved && !editing && (
@@ -313,6 +212,9 @@ function ProfileForm({
 }) {
   const [name, setName] = useState(profile.displayName ?? "");
   const [slug, setSlug] = useState(profile.customSlug ? profile.slug : "");
+  const [month, setMonth] = useState(profile.birthday ? String(profile.birthday.month) : "");
+  const [day, setDay] = useState(profile.birthday ? String(profile.birthday.day) : "");
+  const [year, setYear] = useState(profile.birthday?.year ? String(profile.birthday.year) : "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const locked = Boolean(profile.allowance?.reopensAt);
@@ -323,6 +225,13 @@ function ProfileForm({
   const nameProblem = normalizedName ? displayNameProblem(normalizedName) : null;
   const normalizedSlug = normalizeSlug(slug);
   const slugError = normalizedSlug ? slugProblem(normalizedSlug) : null;
+  // No month: no birthday (the day and year are ignored).
+  const yearText = year.trim();
+  const birthday: Birthday | null = month
+    ? { month: Number(month), day: Number(day), year: yearText ? Number(yearText) : null }
+    : null;
+  const birthdayError = birthday ? birthdayProblem(birthday) : null;
+  const daysInMonth = month ? DAYS_IN_MONTH[Number(month) - 1] : 31;
 
   // Only fields that changed are sent, so an untouched field never counts.
   const update: ProfileUpdateRequest = {};
@@ -331,11 +240,13 @@ function ProfileForm({
   }
   const currentSlug = profile.customSlug ? profile.slug : null;
   if ((normalizedSlug || null) !== currentSlug) update.slug = normalizedSlug || null;
+  const birthdayKey = (b: Birthday | null) => (b ? birthdayValue(b) : null);
+  if (birthdayKey(birthday) !== birthdayKey(profile.birthday)) update.birthday = birthday;
   const dirty = Object.keys(update).length > 0;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (nameProblem || slugError || !dirty) return;
+    if (nameProblem || slugError || birthdayError || !dirty) return;
     setSaving(true);
     setError(null);
     try {
@@ -419,6 +330,73 @@ function ProfileForm({
         </p>
       )}
 
+      <fieldset
+        className="mpr-birthday"
+        aria-describedby={`mpr-birthday-help${birthdayError ? " mpr-birthday-error" : ""}`}
+      >
+        <legend className="mpr-label">Birthday</legend>
+        <div className="mpr-birthday__fields">
+          <label className="mpr-birthday__field">
+            <span className="mpr-birthday__label">Month</span>
+            <select
+              className="mpr-input mpr-input--boxed"
+              value={month}
+              disabled={disabled}
+              aria-invalid={birthdayError === "month"}
+              onChange={(e) => setMonth(e.target.value)}
+            >
+              <option value="">—</option>
+              {MONTH_NAMES.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mpr-birthday__field">
+            <span className="mpr-birthday__label">Day</span>
+            <select
+              className="mpr-input mpr-input--boxed"
+              value={day}
+              disabled={disabled}
+              aria-invalid={birthdayError === "day"}
+              onChange={(e) => setDay(e.target.value)}
+            >
+              <option value="">—</option>
+              {Array.from({ length: daysInMonth }, (_, i) => (
+                <option key={i + 1} value={i + 1}>
+                  {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mpr-birthday__field">
+            <span className="mpr-birthday__label">Year (optional)</span>
+            <input
+              className="mpr-input mpr-input--boxed mpr-birthday__year"
+              type="text"
+              inputMode="numeric"
+              autoComplete="bday-year"
+              maxLength={4}
+              placeholder="YYYY"
+              value={year}
+              disabled={disabled}
+              aria-invalid={birthdayError === "year"}
+              onChange={(e) => setYear(e.target.value.replace(/\D/g, ""))}
+            />
+          </label>
+        </div>
+        <p id="mpr-birthday-help" className="mpr-help">
+          Members see the month and day. Only you see the year; officers see the age you turn, for
+          birthday shout-outs. Set the month to “—” to remove it.
+        </p>
+        {birthdayError && (
+          <p id="mpr-birthday-error" className="mc-alert mc-alert--error" role="alert">
+            {BIRTHDAY_PROBLEMS[birthdayError]}
+          </p>
+        )}
+      </fieldset>
+
       {error && (
         <p className="mc-alert mc-alert--error" role="alert">
           {error}
@@ -428,7 +406,7 @@ function ProfileForm({
         <button
           type="submit"
           className="mc-btn mc-btn--primary"
-          disabled={disabled || !dirty || Boolean(nameProblem || slugError)}
+          disabled={disabled || !dirty || Boolean(nameProblem || slugError || birthdayError)}
         >
           {saving ? "Saving…" : "Save"}
         </button>

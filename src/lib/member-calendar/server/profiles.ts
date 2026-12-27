@@ -8,9 +8,18 @@ import {
   ensureProfile,
   findEffectiveName,
   profileAllowance,
+  rowBirthday,
   type ProfileRow,
 } from "../../db/profiles";
-import type { ProfileView } from "../profile";
+import {
+  clubDate,
+  formatBirthday,
+  nextBirthday,
+  profileUrl,
+  type BirthdayEntry,
+  type ProfileView,
+} from "../profile";
+import { csvCell } from "./logic";
 
 /** Creates the profile if missing, refreshes the Google name and Discord slug. Logs and returns null on failure. */
 export async function ensureMemberProfile(
@@ -53,7 +62,11 @@ export async function toProfileView(row: ProfileRow, viewerEmail: string): Promi
     name: effectiveName(row),
     discordUsername: row.discordUsername,
     own,
+    birthday: null,
   };
+  const birthday = rowBirthday(row);
+  // The year is the member's own (R5.1).
+  if (birthday) view.birthday = own ? birthday : { ...birthday, year: null };
   if (own) {
     view.displayName = row.displayName;
     view.googleName = row.googleName;
@@ -61,4 +74,56 @@ export async function toProfileView(row: ProfileRow, viewerEmail: string): Promi
     if (db) view.allowance = await profileAllowance(db, row.id);
   }
   return view;
+}
+
+/**
+ * The officers' birthday list (R5.3): by upcoming birthday, today's first,
+ * then by name. Shows the age the member turns, never the year.
+ */
+export function birthdayEntries(rows: ProfileRow[], now = Date.now()): BirthdayEntry[] {
+  const today = clubDate(now);
+  const entries: BirthdayEntry[] = [];
+  for (const row of rows) {
+    const birthday = rowBirthday(row);
+    if (!birthday) continue;
+    const { date, daysAway, age } = nextBirthday(birthday, today);
+    entries.push({
+      slug: row.slug,
+      name: effectiveName(row),
+      discordUsername: row.discordUsername,
+      month: birthday.month,
+      day: birthday.day,
+      date,
+      daysAway,
+      age,
+    });
+  }
+  return entries.sort((a, b) => a.daysAway - b.daysAway || a.name.localeCompare(b.name));
+}
+
+export const BIRTHDAY_CSV_COLUMNS = [
+  "Next birthday",
+  "Birthday",
+  "Name",
+  "Discord username",
+  "Turns",
+  "Profile",
+];
+
+/** The officers' list as CSV (R5.3), in the list's order. */
+export function birthdaysToCsv(entries: BirthdayEntry[], origin: string): string {
+  const rows = [BIRTHDAY_CSV_COLUMNS.join(",")];
+  for (const e of entries) {
+    rows.push(
+      [
+        csvCell(e.date),
+        csvCell(formatBirthday(e)),
+        csvCell(e.name),
+        csvCell(e.discordUsername),
+        csvCell(e.age),
+        csvCell(`${origin}${profileUrl(e.slug)}`),
+      ].join(","),
+    );
+  }
+  return `${rows.join("\r\n")}\r\n`;
 }

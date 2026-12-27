@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phases 0–3 built)
+**Status:** in-progress (phases 0–4 built)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -165,6 +165,21 @@ written by the rename job. Until then the job logs the event, the member and the
 to put back.
 
 ### Phase 4: birthday and birthday list (R5)
+
+Built: the birthday in the profile form and on the profile (`PATCH /api/profile` takes
+`birthday: { month, day, year? } | null`, error `birthday_invalid`), the officers' list at
+`/members/birthdays` with **Birthday List** in the account menu, `GET /api/birthdays`
+and `/api/birthdays.csv`, and the privacy copy (R5.4). The sign-in handling the profile
+page had is now `MemberGate`, shared by both pages.
+
+- **The year:** the profile shows month and day to everyone, the owner included; only
+  the owner's form shows the year. The list and CSV show the age the member turns, never
+  the year.
+- **Who's listed:** every profile with a birthday. Profiles stay after a member leaves
+  (R2), and there's no cheap check of the members group for everyone at once, so a
+  former member stays on the list until their profile is removed by hand.
+- The privacy page no longer says other members never see your Discord username:
+  profiles show it (phase 1).
 
 ### Phase 5: attendance and the review list (R7, R8)
 
