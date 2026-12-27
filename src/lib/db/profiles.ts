@@ -5,13 +5,18 @@
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import {
   changeAllowance,
+  displayNameKey,
+  displayNameProblem,
   discordSlug,
   generatedSlug,
   newProfileId,
   slugCandidate,
   slugProblem,
+  normalizeDisplayName,
   normalizeSlug,
   type ChangeAllowance,
+  type DisplayNameProblem,
+  type ProfileUpdateRequest,
   type SlugProblem,
 } from "../member-calendar/profile";
 import type { Db } from "./client";
@@ -153,7 +158,17 @@ async function logChange(
  */
 export async function ensureProfile(
   db: Db,
-  input: { email: string; googleName?: string; discordUsername?: string | null },
+  input: {
+    email: string;
+    /** The name from a Google sign-in: refreshes google_name. */
+    googleName?: string;
+    /**
+     * A name to use as google_name only if the profile is new: the session's
+     * name, which is the effective name once a display name is set (R4.4).
+     */
+    newGoogleName?: string;
+    discordUsername?: string | null;
+  },
   now = new Date(),
 ): Promise<ProfileRow> {
   const email = normEmail(input.email);
@@ -206,10 +221,11 @@ export async function ensureProfile(
     const id = newProfileId();
     const slug = await freeDefaultSlug(db, defaultBase(id, discordUsername), email);
     try {
+      const googleName = input.googleName ?? input.newGoogleName ?? "";
       await db.insert(memberProfiles).values({
         id,
         memberEmail: email,
-        googleName: input.googleName ?? "",
+        googleName,
         slug,
         createdAt: now,
         updatedAt: now,
@@ -217,7 +233,7 @@ export async function ensureProfile(
       return {
         id,
         email,
-        googleName: input.googleName ?? "",
+        googleName,
         displayName: null,
         slug,
         customSlug: false,
@@ -248,70 +264,156 @@ export async function profileAllowance(db: Db, profileId: string, now = Date.now
   return changeAllowance(await countedSubmissions(db, profileId), now);
 }
 
-export type SlugUpdate =
+export type ProfileUpdate =
   | { ok: true; profile: ProfileRow; changed: boolean }
   | { ok: false; error: "not_found" }
   | { ok: false; error: "slug_invalid"; problem: SlugProblem }
   | { ok: false; error: "slug_taken" }
+  | { ok: false; error: "name_invalid"; problem: DisplayNameProblem }
+  | { ok: false; error: "name_taken" }
   | { ok: false; error: "change_limited"; allowance: ChangeAllowance };
 
+type Field = "slug" | "display_name";
+interface Change {
+  field: Field;
+  oldValue: string | null;
+  newValue: string | null;
+  /** First-time values don't count (R2.5): see updateProfile. */
+  counted: boolean;
+}
+
 /**
- * Sets the member's custom slug, or with null goes back to the default (R3.5,
- * R3.6). Choosing a custom slug while the address follows Discord doesn't count
- * against the limit (it sets an empty field); changing or clearing one does.
+ * One profile save (R2.5): any of slug and display name. A save that changes
+ * anything counted is one submission, however many fields it changes.
+ *
+ * - **Slug** (R3.5, R3.6): a custom slug, or null to go back to the default.
+ *   Choosing one while the address follows Discord sets an empty field, so it's
+ *   free; changing or clearing a custom slug counts.
+ * - **Display name** (R4): normalized (R4.1), unique among display names, case
+ *   ignored (R4.2), or null to go back to the Google name (R4.6). Setting one
+ *   when there was none is free; changing or clearing one counts.
  */
-export async function updateSlug(
+export async function updateProfile(
   db: Db,
   email: string,
-  requested: string | null,
+  update: ProfileUpdateRequest,
   now = new Date(),
-): Promise<SlugUpdate> {
+): Promise<ProfileUpdate> {
   const profile = await findProfileByEmail(db, email);
   if (!profile) return { ok: false, error: "not_found" };
 
-  let next: string;
-  let custom: boolean;
-  if (requested === null) {
-    if (!profile.customSlug) return { ok: true, profile, changed: false };
-    next = await freeDefaultSlug(
-      db,
-      defaultBase(profile.id, profile.discordUsername),
-      profile.email,
-    );
-    custom = false;
-  } else {
-    next = normalizeSlug(requested);
-    if (profile.customSlug && next === profile.slug) return { ok: true, profile, changed: false };
-    const problem = slugProblem(next);
-    if (problem) return { ok: false, error: "slug_invalid", problem };
-    custom = true;
+  const changes: Change[] = [];
+  const set: Partial<typeof memberProfiles.$inferInsert> = {};
+  const next: ProfileRow = { ...profile };
+
+  if (update.slug !== undefined) {
+    if (update.slug === null) {
+      if (profile.customSlug) {
+        next.slug = await freeDefaultSlug(
+          db,
+          defaultBase(profile.id, profile.discordUsername),
+          profile.email,
+        );
+        next.customSlug = false;
+      }
+    } else {
+      const slug = normalizeSlug(update.slug);
+      if (!(profile.customSlug && slug === profile.slug)) {
+        const problem = slugProblem(slug);
+        if (problem) return { ok: false, error: "slug_invalid", problem };
+        next.slug = slug;
+        next.customSlug = true;
+      }
+    }
+    if (next.slug !== profile.slug || next.customSlug !== profile.customSlug) {
+      set.slug = next.slug;
+      set.customSlug = next.customSlug;
+      changes.push({
+        field: "slug",
+        oldValue: profile.slug,
+        newValue: next.slug,
+        counted: profile.customSlug,
+      });
+    }
   }
 
-  const counted = profile.customSlug;
-  if (counted) {
+  if (update.displayName !== undefined) {
+    // An empty field means "use my Google name".
+    const value =
+      update.displayName === null ? null : normalizeDisplayName(update.displayName) || null;
+    if (value !== null) {
+      const problem = displayNameProblem(value);
+      if (problem) return { ok: false, error: "name_invalid", problem };
+    }
+    if (value !== profile.displayName) {
+      next.displayName = value;
+      set.displayName = value;
+      set.displayNameKey = value === null ? null : displayNameKey(value);
+      changes.push({
+        field: "display_name",
+        oldValue: profile.displayName,
+        newValue: value,
+        counted: profile.displayName !== null,
+      });
+    }
+  }
+
+  if (changes.length === 0) return { ok: true, profile, changed: false };
+
+  if (changes.some((c) => c.counted)) {
     const allowance = await profileAllowance(db, profile.id, now.getTime());
     if (allowance.remaining === 0) return { ok: false, error: "change_limited", allowance };
   }
-  if (custom && (await slugTaken(db, next, profile.email)))
+  if (set.customSlug && set.slug && (await slugTaken(db, set.slug, profile.email))) {
     return { ok: false, error: "slug_taken" };
+  }
+  if (set.displayNameKey && (await nameTaken(db, set.displayNameKey, profile.email))) {
+    return { ok: false, error: "name_taken" };
+  }
 
   try {
     await db
       .update(memberProfiles)
-      .set({ slug: next, customSlug: custom, updatedAt: now })
+      .set({ ...set, updatedAt: now })
       .where(eq(memberProfiles.id, profile.id));
   } catch (error) {
-    if (isUniqueViolation(error, "member_profiles_slug_key"))
+    // Another member took it between the check and the write.
+    if (isUniqueViolation(error, "member_profiles_slug_key")) {
       return { ok: false, error: "slug_taken" };
+    }
+    if (isUniqueViolation(error, "member_profiles_display_name_key")) {
+      return { ok: false, error: "name_taken" };
+    }
     throw error;
   }
-  await logChange(db, {
-    profileId: profile.id,
-    field: "slug",
-    oldValue: profile.slug,
-    newValue: next,
-    counted,
-    at: now,
-  });
-  return { ok: true, profile: { ...profile, slug: next, customSlug: custom }, changed: true };
+  // One `at` for the whole save, so it counts once (R2.2).
+  await db
+    .insert(memberProfileChanges)
+    .values(changes.map((c) => ({ ...c, profileId: profile.id, at: now })));
+  return { ok: true, profile: next, changed: true };
+}
+
+/** Sets or clears the slug alone (R3.5, R3.6). */
+export const updateSlug = (db: Db, email: string, slug: string | null, now = new Date()) =>
+  updateProfile(db, email, { slug }, now);
+
+/** Another member's display name has this key (R4.2). */
+async function nameTaken(db: Db, key: string, ownEmail: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: memberProfiles.id })
+    .from(memberProfiles)
+    .where(and(eq(memberProfiles.displayNameKey, key), ne(memberProfiles.memberEmail, ownEmail)))
+    .limit(1);
+  return Boolean(row);
+}
+
+/** The member's effective name (R4.3), or null without a profile. */
+export async function findEffectiveName(db: Db, email: string): Promise<string | null> {
+  const [row] = await db
+    .select({ displayName: memberProfiles.displayName, googleName: memberProfiles.googleName })
+    .from(memberProfiles)
+    .where(eq(memberProfiles.memberEmail, normEmail(email)))
+    .limit(1);
+  if (!row) return null;
+  return row.displayName?.trim() || row.googleName.trim() || null;
 }

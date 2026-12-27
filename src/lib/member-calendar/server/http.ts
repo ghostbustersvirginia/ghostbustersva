@@ -4,6 +4,7 @@
 import { memberEnv } from "./env";
 import { discordLinkingEnabled, hasDiscordLink } from "./discord-store";
 import { isGroupMember } from "./google-api";
+import { lookupEffectiveName } from "./profiles";
 import {
   clearSessionCookieHeader,
   decodeSession,
@@ -111,8 +112,11 @@ export async function requireMember(
         }),
       };
     }
+    // A display name set on another device reaches this one (PRD 024, R4.4).
+    const name = await lookupEffectiveName(session.email);
     session = {
       ...session,
+      ...(name ? { name } : {}),
       isOrganizer: membership.isOrganizer,
       canEditEvents: membership.canEditEvents,
       checkedAt: Date.now(),

@@ -20,8 +20,16 @@ vi.mock("../src/lib/member-calendar/server/env", () => ({
 vi.mock("../src/lib/member-calendar/server/google-api", () => ({
   isGroupMember: async () => true,
 }));
-// Linking needs Redis to be configured; nothing here reads it.
-vi.mock("../src/lib/member-calendar/server/store", () => ({ getRedis: () => ({}) }));
+// Linking needs Redis to be configured; the name cache is a spy.
+const saveMemberName = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../src/lib/member-calendar/server/store", () => ({
+  getRedis: () => ({}),
+  saveMemberName,
+}));
+const pending = vi.hoisted(() => [] as Promise<unknown>[]);
+vi.mock("@vercel/functions", () => ({ waitUntil: (p: Promise<unknown>) => pending.push(p) }));
+const renameOnUpcomingEvents = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("../src/lib/member-calendar/server/profile-rename", () => ({ renameOnUpcomingEvents }));
 vi.mock("../src/lib/rate-limit", () => ({
   checkRateLimit: async () => ({ limited: false }),
   getIp: () => "1.2.3.4",
@@ -31,13 +39,18 @@ import { eq } from "drizzle-orm";
 import { discordLinks, memberProfileChanges, memberProfiles } from "../src/lib/db/schema";
 import {
   ensureProfile,
+  findEffectiveName,
   findProfileByEmail,
   isUniqueViolation,
+  updateProfile,
   updateSlug,
 } from "../src/lib/db/profiles";
 import {
   changeAllowance,
   clubMidnight,
+  displayNameKey,
+  displayNameProblem,
+  normalizeDisplayName,
   discordSlug,
   generatedSlug,
   newProfileId,
@@ -45,7 +58,13 @@ import {
   slugProblem,
 } from "../src/lib/member-calendar/profile";
 import { requireMember } from "../src/lib/member-calendar/server/http";
-import { newSession, sessionCookieHeader } from "../src/lib/member-calendar/server/session";
+import {
+  decodeSession,
+  encodeSession,
+  newSession,
+  SESSION_COOKIE,
+  sessionCookieHeader,
+} from "../src/lib/member-calendar/server/session";
 import {
   readReturnPath,
   redirectToCalendar,
@@ -60,6 +79,9 @@ let pg: TestDb;
 beforeEach(async () => {
   pg = await createTestDb();
   env.discord = true;
+  pending.length = 0;
+  saveMemberName.mockClear();
+  renameOnUpcomingEvents.mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -512,5 +534,226 @@ describe("PATCH /api/profile", () => {
     expect(body.error).toBe("change_limited");
     expect(body.allowance.remaining).toBe(0);
     expect(body.allowance.reopensAt).toEqual(expect.any(String));
+  });
+});
+
+/* --- Phase 2: display names (R4) --------------------------------------------- */
+
+describe("display name rules (R4.1, R4.2)", () => {
+  it("trims and collapses whitespace, non-breaking spaces included", () => {
+    expect(normalizeDisplayName("  Peter \u00a0\t Venkman \n")).toBe("Peter Venkman");
+  });
+  it("applies NFC, so composed and decomposed forms match", () => {
+    expect(normalizeDisplayName("Jose\u0301")).toBe("José");
+    expect(displayNameKey(normalizeDisplayName("JOSE\u0301"))).toBe("josé");
+  });
+  it.each([
+    ["Peter Venkman", null],
+    ["Al", null],
+    ["李", "too_short"],
+    ["a".repeat(61), "too_long"],
+    ["Pe\u200bter", "characters"],
+    ["--", "no_letters"],
+    ["R2", null],
+  ])("%s → %s", (name, problem) => {
+    expect(displayNameProblem(name)).toBe(problem);
+  });
+});
+
+describe("updateProfile with display names (R2.5, R4)", () => {
+  const EGON = "egon@gmail.com";
+  const day = (d: number, h = 15) => new Date(Date.UTC(2027, 0, d, h));
+
+  beforeEach(async () => {
+    await link(EGON, "spengler");
+    await ensureProfile(pg.db, { email: EGON, googleName: "Egon Spengler" });
+  });
+
+  it("saves the normalized name and makes it the effective name", async () => {
+    const result = await updateProfile(pg.db, EGON, { displayName: "  Dr.   Egon " });
+    expect(result).toMatchObject({ ok: true, profile: { displayName: "Dr. Egon" } });
+    expect(await findEffectiveName(pg.db, EGON)).toBe("Dr. Egon");
+  });
+
+  it("refuses another member's display name, case ignored (R4.2)", async () => {
+    await link("ray@gmail.com", "stantz");
+    await ensureProfile(pg.db, { email: "ray@gmail.com", googleName: "Ray Stantz" });
+    await updateProfile(pg.db, "ray@gmail.com", { displayName: "Ecto Ray" });
+    expect(await updateProfile(pg.db, EGON, { displayName: "ECTO   ray" })).toEqual({
+      ok: false,
+      error: "name_taken",
+    });
+  });
+
+  it("allows another member's Google name (R4.2)", async () => {
+    await link("ray@gmail.com", "stantz");
+    await ensureProfile(pg.db, { email: "ray@gmail.com", googleName: "Ray Stantz" });
+    expect(await updateProfile(pg.db, EGON, { displayName: "Ray Stantz" })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("refuses an invalid name", async () => {
+    expect(await updateProfile(pg.db, EGON, { displayName: "!!" })).toMatchObject({
+      ok: false,
+      error: "name_invalid",
+      problem: "no_letters",
+    });
+  });
+
+  it("an empty name goes back to the Google name, and counts (R4.6)", async () => {
+    await updateProfile(pg.db, EGON, { displayName: "Egon" }, day(1));
+    expect(await updateProfile(pg.db, EGON, { displayName: "  " }, day(2))).toMatchObject({
+      ok: true,
+      profile: { displayName: null },
+    });
+    expect(await findEffectiveName(pg.db, EGON)).toBe("Egon Spengler");
+    const counted = await pg.db
+      .select()
+      .from(memberProfileChanges)
+      .where(eq(memberProfileChanges.counted, true));
+    expect(counted).toMatchObject([{ field: "display_name", oldValue: "Egon", newValue: null }]);
+  });
+
+  it("frees a name for others once cleared", async () => {
+    await updateProfile(pg.db, EGON, { displayName: "Egon" });
+    await updateProfile(pg.db, EGON, { displayName: null });
+    await link("ray@gmail.com", "stantz");
+    await ensureProfile(pg.db, { email: "ray@gmail.com" });
+    expect(await updateProfile(pg.db, "ray@gmail.com", { displayName: "egon" })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("one save of both fields is one submission (R2.5)", async () => {
+    await updateProfile(pg.db, EGON, { displayName: "Egon", slug: "egon" }, day(1));
+    await updateProfile(pg.db, EGON, { displayName: "Egon S", slug: "egon-s" }, day(2));
+    const rows = await pg.db.select().from(memberProfileChanges);
+    expect(rows).toHaveLength(4);
+    const allowance = await import("../src/lib/db/profiles").then((m) =>
+      m.profileAllowance(pg.db, rows[0].profileId, day(2, 16).getTime()),
+    );
+    expect(allowance.remaining).toBe(2);
+  });
+
+  it("a name change counts against the limit like any other", async () => {
+    await updateProfile(pg.db, EGON, { displayName: "Egon" }, day(1));
+    await updateProfile(pg.db, EGON, { displayName: "Egon 2" }, day(1, 16));
+    await updateProfile(pg.db, EGON, { displayName: "Egon 3" }, day(1, 17));
+    await updateProfile(pg.db, EGON, { displayName: "Egon 4" }, day(1, 18));
+    expect(await updateProfile(pg.db, EGON, { displayName: "Egon 5" }, day(2))).toMatchObject({
+      ok: false,
+      error: "change_limited",
+    });
+  });
+
+  it("the same name again is no change", async () => {
+    await updateProfile(pg.db, EGON, { displayName: "Egon" });
+    expect(await updateProfile(pg.db, EGON, { displayName: " Egon " })).toMatchObject({
+      ok: true,
+      changed: false,
+    });
+  });
+
+  it("newGoogleName fills a new profile only, never overwrites the Google name", async () => {
+    await updateProfile(pg.db, EGON, { displayName: "Dr. Egon" });
+    await ensureProfile(pg.db, { email: EGON, newGoogleName: "Dr. Egon" });
+    expect((await findProfileByEmail(pg.db, EGON))?.googleName).toBe("Egon Spengler");
+    const fresh = await ensureProfile(pg.db, { email: "new@gmail.com", newGoogleName: "New" });
+    expect(fresh.googleName).toBe("New");
+  });
+});
+
+describe("the effective name in the session (R4.3, R4.4)", () => {
+  it("a membership re-check picks up a display name set elsewhere", async () => {
+    await link("egon@gmail.com", "spengler");
+    await ensureProfile(pg.db, { email: "egon@gmail.com", googleName: "Egon Spengler" });
+    await updateProfile(pg.db, "egon@gmail.com", { displayName: "Dr. Egon" });
+    // A cookie last checked long ago, still carrying the Google name.
+    const stale = {
+      ...newSession({
+        email: "egon@gmail.com",
+        name: "Egon Spengler",
+        isOrganizer: false,
+        canEditEvents: false,
+      }),
+      checkedAt: 1,
+    };
+    const request = new Request(ORIGIN, {
+      headers: { cookie: `${SESSION_COOKIE}=${encodeSession(stale, "test-secret")}` },
+    });
+    const check = await requireMember(request);
+    expect(check.ok && check.session.name).toBe("Dr. Egon");
+    expect(check.ok && check.setCookie).toBeTruthy();
+  });
+});
+
+describe("PATCH /api/profile with a display name", () => {
+  const patch = (body: unknown) =>
+    call(
+      patchProfile,
+      memberRequest("/api/profile", "egon@gmail.com", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+  beforeEach(async () => {
+    await link("egon@gmail.com", "spengler");
+    await ensureProfile(pg.db, { email: "egon@gmail.com", googleName: "Egon Spengler" });
+  });
+
+  it("reissues the cookie, updates the name cache and renames RSVPs", async () => {
+    const res = await patch({ displayName: "Dr.  Egon" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).profile).toMatchObject({ name: "Dr. Egon", displayName: "Dr. Egon" });
+    const cookie = res.headers.get("set-cookie")!.split(";")[0].split("=").slice(1).join("=");
+    expect(decodeSession(cookie, "test-secret")?.name).toBe("Dr. Egon");
+    expect(saveMemberName).toHaveBeenCalledWith("egon@gmail.com", "Dr. Egon");
+    await Promise.all(pending);
+    expect(renameOnUpcomingEvents).toHaveBeenCalledWith("egon@gmail.com", "Dr. Egon");
+  });
+
+  it("a slug-only save leaves the name alone", async () => {
+    const res = await patch({ slug: "egon" });
+    expect(res.status).toBe(200);
+    expect(renameOnUpcomingEvents).not.toHaveBeenCalled();
+    expect(saveMemberName).not.toHaveBeenCalled();
+  });
+
+  it("clearing goes back to the Google name everywhere (R4.6)", async () => {
+    await patch({ displayName: "Dr. Egon" });
+    renameOnUpcomingEvents.mockClear();
+    // The browser now holds the cookie with the display name.
+    const session = newSession({
+      email: "egon@gmail.com",
+      name: "Dr. Egon",
+      isOrganizer: false,
+      canEditEvents: false,
+    });
+    const res = await call(
+      patchProfile,
+      new Request(`${ORIGIN}/api/profile`, {
+        method: "PATCH",
+        body: JSON.stringify({ displayName: null }),
+        headers: {
+          origin: ORIGIN,
+          cookie: `${SESSION_COOKIE}=${encodeSession(session, "test-secret")}`,
+        },
+      }),
+    );
+    expect((await res.json()).profile.name).toBe("Egon Spengler");
+    expect(renameOnUpcomingEvents).toHaveBeenCalledWith("egon@gmail.com", "Egon Spengler");
+  });
+
+  it("409 for a taken name, 400 for an invalid one or an empty request", async () => {
+    await link("ray@gmail.com", "stantz");
+    await ensureProfile(pg.db, { email: "ray@gmail.com" });
+    await updateProfile(pg.db, "ray@gmail.com", { displayName: "Ray" });
+    expect((await patch({ displayName: "ray" })).status).toBe(409);
+    expect((await patch({ displayName: "!!" })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+    expect((await patch({ displayName: 3 })).status).toBe(400);
   });
 });

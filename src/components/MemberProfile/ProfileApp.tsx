@@ -1,16 +1,21 @@
 /**
  * Member profile island (PRD 024, R10). Same sign-in as the member calendar.
- * Shows any member's profile; the member's own has Edit, which changes the
- * address (R3). Display name and birthday join the form in later phases.
+ * Shows any member's profile; the member's own has Edit, for the display name
+ * (R4) and the address (R3). The birthday joins the form in phase 4.
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { FaDiscord } from "react-icons/fa6";
 import {
+  DISPLAY_NAME_MAX,
+  DISPLAY_NAME_PROBLEMS,
+  displayNameProblem,
+  normalizeDisplayName,
   normalizeSlug,
   profileUrl,
   SLUG_MAX,
   SLUG_PROBLEMS,
   slugProblem,
+  type ProfileUpdateRequest,
   type ProfileView,
 } from "../../lib/member-calendar/profile";
 import type { SessionState } from "../../lib/member-calendar/types";
@@ -306,36 +311,46 @@ function ProfileForm({
   onSaved: (profile: ProfileView) => void;
   onAuthError: (error: unknown) => boolean;
 }) {
+  const [name, setName] = useState(profile.displayName ?? "");
   const [slug, setSlug] = useState(profile.customSlug ? profile.slug : "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const locked = Boolean(profile.allowance?.reopensAt);
   const allowance = allowanceText(profile);
 
-  const normalized = normalizeSlug(slug);
-  const problem = normalized ? slugProblem(normalized) : null;
+  // Checked the way the server does (R3.5, R4.1); empty means "use the default".
+  const normalizedName = normalizeDisplayName(name);
+  const nameProblem = normalizedName ? displayNameProblem(normalizedName) : null;
+  const normalizedSlug = normalizeSlug(slug);
+  const slugError = normalizedSlug ? slugProblem(normalizedSlug) : null;
 
-  async function save(next: string | null) {
+  // Only fields that changed are sent, so an untouched field never counts.
+  const update: ProfileUpdateRequest = {};
+  if ((normalizedName || null) !== (profile.displayName ?? null)) {
+    update.displayName = normalizedName || null;
+  }
+  const currentSlug = profile.customSlug ? profile.slug : null;
+  if ((normalizedSlug || null) !== currentSlug) update.slug = normalizedSlug || null;
+  const dirty = Object.keys(update).length > 0;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (nameProblem || slugError || !dirty) return;
     setSaving(true);
     setError(null);
     try {
-      const { profile: updated } = await saveProfile({ slug: next });
+      const { profile: updated } = await saveProfile(update);
       onSaved(updated);
-    } catch (e) {
-      if (!onAuthError(e)) setError(e instanceof Error ? e.message : "Couldn't save. Try again.");
+    } catch (err) {
+      if (!onAuthError(err)) {
+        setError(err instanceof Error ? err.message : "Couldn't save. Try again.");
+      }
     } finally {
       setSaving(false);
     }
   }
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (problem) return;
-    // An empty field goes back to the Discord username (R3.6).
-    void save(normalized || null);
-  }
-
-  const id = "mpr-slug";
+  const disabled = locked || saving;
   return (
     <form className="mpr-form" onSubmit={submit} noValidate>
       {allowance && (
@@ -343,7 +358,35 @@ function ProfileForm({
           {allowance}
         </p>
       )}
-      <label className="mpr-label" htmlFor={id}>
+
+      <label className="mpr-label" htmlFor="mpr-name-input">
+        Display name
+      </label>
+      <input
+        id="mpr-name-input"
+        className="mpr-input mpr-input--boxed"
+        type="text"
+        value={name}
+        maxLength={DISPLAY_NAME_MAX + 10}
+        autoComplete="nickname"
+        placeholder={profile.googleName || "Your name"}
+        aria-describedby={`mpr-name-help${nameProblem ? " mpr-name-error" : ""}`}
+        aria-invalid={Boolean(nameProblem)}
+        disabled={disabled}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <p id="mpr-name-help" className="mpr-help">
+        Used everywhere on the site: RSVPs, guest lists and photo uploads. Leave it empty to use
+        your Google name{profile.googleName ? ` (${profile.googleName})` : ""}. Two members can't
+        use the same name.
+      </p>
+      {nameProblem && (
+        <p id="mpr-name-error" className="mc-alert mc-alert--error" role="alert">
+          {DISPLAY_NAME_PROBLEMS[nameProblem]}
+        </p>
+      )}
+
+      <label className="mpr-label" htmlFor="mpr-slug">
         Profile address
       </label>
       <div className="mpr-slug">
@@ -351,7 +394,7 @@ function ProfileForm({
           /members/u/
         </span>
         <input
-          id={id}
+          id="mpr-slug"
           className="mpr-input"
           type="text"
           value={slug}
@@ -360,26 +403,32 @@ function ProfileForm({
           autoCorrect="off"
           spellCheck={false}
           placeholder={profile.discordUsername ?? profile.slug}
-          aria-describedby={`${id}-help${problem || error ? ` ${id}-error` : ""}`}
-          aria-invalid={Boolean(problem || error)}
-          disabled={locked || saving}
+          aria-describedby={`mpr-slug-help${slugError ? " mpr-slug-error" : ""}`}
+          aria-invalid={Boolean(slugError)}
+          disabled={disabled}
           onChange={(e) => setSlug(e.target.value)}
         />
       </div>
-      <p id={`${id}-help`} className="mpr-help">
+      <p id="mpr-slug-help" className="mpr-help">
         Leave it empty to use your Discord username. Letters, numbers, hyphens, underscores and
         periods.
       </p>
-      {(problem || error) && (
-        <p id={`${id}-error`} className="mc-alert mc-alert--error" role="alert">
-          {problem ? SLUG_PROBLEMS[problem] : error}
+      {slugError && (
+        <p id="mpr-slug-error" className="mc-alert mc-alert--error" role="alert">
+          {SLUG_PROBLEMS[slugError]}
+        </p>
+      )}
+
+      {error && (
+        <p className="mc-alert mc-alert--error" role="alert">
+          {error}
         </p>
       )}
       <p className="mc-panel__actions">
         <button
           type="submit"
           className="mc-btn mc-btn--primary"
-          disabled={locked || saving || Boolean(problem)}
+          disabled={disabled || !dirty || Boolean(nameProblem || slugError)}
         >
           {saving ? "Saving…" : "Save"}
         </button>

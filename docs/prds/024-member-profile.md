@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phases 0–1 built)
+**Status:** in-progress (phases 0–2 built)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -134,6 +134,22 @@ count (R7.8), and attendee names linking to profiles (R9.2).
 
 ### Phase 2: display name everywhere (R4)
 
+Built:
+
+- `PATCH /api/profile` takes `displayName` along with `slug`, as one save. An empty or
+  null name goes back to the Google name. Setting a name for the first time is free;
+  changing or clearing one counts (R2.5). The unique `display_name_key` index decides
+  races (`409 name_taken`).
+- The session cookie's `n` is the effective name: set at sign-in from the profile,
+  reissued by a save, and refreshed from Neon at each membership re-check (R4.4).
+  Everything that used `session.name` (RSVPs, late changes, photo descriptions, the
+  userbar) now gets the display name without further changes.
+- A save that changes the effective name updates the Redis `member-name:` cache and
+  runs the rename job (R4.5, `profile-rename.ts`) after the response with `waitUntil`.
+- Callers that only have the session's name (the Discord callback, `/members/u/me`)
+  pass it as `newGoogleName`. That's used only when creating a profile, so a display
+  name never overwrites `google_name`.
+
 ### Phase 3: RSVP record (R6)
 
 Ships before phase 4 and, ideally, as early as possible, since it starts with no history.
@@ -251,22 +267,28 @@ It doesn't depend on phases 1–2 and can be built first.
    cookie. The periodic group check (`checkedAt`) also refreshes the name, so changes made
    on another device show up. `displayNameFor` keeps its order: Google keeps the name the
    site writes, for Gmail accounts too (probe 1), so `attendee.displayName` is our name.
-5. **Rewriting RSVPs.** After a rename, a background job finds the member's future events
-   in `member_rsvps` (R6) and renames the member on each one. Google ignores a changed
-   `displayName` on an attendee already on the event, by PATCH or PUT (probe 2), so each
-   rename is **two writes**, both with `sendUpdates=none`:
+5. **Rewriting RSVPs.** After a rename, a background job lists the GBVA Events calendar
+   from now to the end of the sync window (120 days ahead, like the sync) and renames
+   the member on every event they're a guest on under another name. It lists the
+   calendar rather than reading `member_rsvps` (R6), which starts empty and so would
+   miss every RSVP made before phase 3 shipped. Google ignores a changed
+   `displayName` on an attendee already on the event, by PATCH or PUT (probe 2), so
+   each rename is **two writes**, both with `sendUpdates=none`:
    1. PATCH the attendee list without the member;
    2. PATCH it again with the member's attendee object put back, unchanged except for the
       new `displayName`, so `responseStatus`, `comment` and `additionalGuests` are kept.
 
    The probe showed this sends no email to anyone and leaves the event on the member's
    calendar with their answer.
-   - The job holds the RSVP sync lock for both writes, so the sync never sees the member
-     removed, and the removal is never recorded as an RSVP change or a late change.
-   - If the second write fails, it's retried at once, up to 3 times. If it still fails, the
-     job logs an error naming the event and member, and the daily cron puts the member
-     back from `member_rsvps`. This is the one case where a failed write takes the member
-     off an event, so it must be tested.
+   - Each event is done under its own hold of the RSVP sync lock, so the sync never sees
+     the member removed, and the removal is never recorded as an RSVP change or a late
+     change. RSVPs and the sync can run between events.
+   - If the second write fails, it's retried 3 more times, working from a fresh copy of
+     the event after an ETag conflict. If it still fails, the job logs an error naming
+     the event, the member and the answer to put back. Once phase 3 ships, the daily
+     cron can put the member back from `member_rsvps`. This is the one case where a
+     failed write takes the member off an event.
+   - If the first write fails, nothing has changed, and the event is reported as failed.
    - Events the member answered No to are renamed too, so the name in the guest list
      matches. Past events keep the old name.
    - `mergeAttendee` (`logic.ts`) sets the name only when it adds an attendee, so RSVPs
