@@ -82,7 +82,7 @@ export const GET: APIRoute = async ({ request }) => {
     // (PRD 024, R3.4). Best effort: a failure doesn't undo the link.
     await ensureMemberProfile({
       email: check.session.email,
-      googleName: check.session.name,
+      newGoogleName: check.session.name,
       discordUsername: identity.username,
     });
     // Add the member to threads for series they already RSVP'd to (R4.3),

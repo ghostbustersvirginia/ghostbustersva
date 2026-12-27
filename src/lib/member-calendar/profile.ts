@@ -79,6 +79,41 @@ export function slugCandidate(base: string, attempt: number): string {
   return `${base.slice(0, SLUG_MAX - suffix.length)}${suffix}`;
 }
 
+/* --- Display names (R4) --------------------------------------------------- */
+
+export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 60;
+
+export type DisplayNameProblem = "too_short" | "too_long" | "characters" | "no_letters";
+
+export const DISPLAY_NAME_PROBLEMS: Record<DisplayNameProblem, string> = {
+  too_short: `Use at least ${DISPLAY_NAME_MIN} characters.`,
+  too_long: `Use at most ${DISPLAY_NAME_MAX} characters.`,
+  characters: "Remove control or invisible characters.",
+  no_letters: "Include at least one letter or number.",
+};
+
+/**
+ * R4.1: Unicode NFC, every run of whitespace (non-breaking spaces included) to
+ * one space, trimmed.
+ */
+export const normalizeDisplayName = (input: string) =>
+  input.normalize("NFC").replace(/\s+/gu, " ").trim();
+
+/** The unique key (R4.2): the normalized name, lowercased. */
+export const displayNameKey = (normalized: string) => normalized.toLocaleLowerCase("en-US");
+
+/** Checks a normalized display name against R4.1. Null when it's allowed. */
+export function displayNameProblem(name: string): DisplayNameProblem | null {
+  const length = [...name].length;
+  if (length < DISPLAY_NAME_MIN) return "too_short";
+  if (length > DISPLAY_NAME_MAX) return "too_long";
+  // Control and format characters (zero-width spaces, direction marks…).
+  if (/[\p{Cc}\p{Cf}]/u.test(name)) return "characters";
+  if (!/[\p{L}\p{N}]/u.test(name)) return "no_letters";
+  return null;
+}
+
 /* --- Change limit (R2.5) -------------------------------------------------- */
 
 export const CHANGE_ALLOWANCE = 3;
@@ -152,8 +187,12 @@ export interface ProfileView {
   slug: string;
   /** Whether the member chose the slug (false: it follows Discord, R3.4). */
   customSlug: boolean;
-  /** The effective name (R4.3): the Google name until display names ship. */
+  /** The effective name (R4.3): the display name, else the Google name. */
   name: string;
+  /** Own profile only: the chosen display name, or null when using the Google name. */
+  displayName?: string | null;
+  /** Own profile only: the Google name, shown as the fallback. */
+  googleName?: string;
   discordUsername: string | null;
   /** The signed-in member's own profile: the page offers Edit. */
   own: boolean;
@@ -163,7 +202,10 @@ export interface ProfileView {
 
 export type ProfileResponse = { ok: true; profile: ProfileView };
 
+/** One save (R2.5): only the fields present change. */
 export interface ProfileUpdateRequest {
   /** A new custom slug, or null to go back to the Discord username (R3.6). */
-  slug: string | null;
+  slug?: string | null;
+  /** A display name, or null to go back to the Google name (R4.6). */
+  displayName?: string | null;
 }
