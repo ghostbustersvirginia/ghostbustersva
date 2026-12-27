@@ -19,7 +19,11 @@ import type {
 } from "../../lib/member-calendar/types";
 import { splitRange } from "../../lib/member-calendar/filters";
 import type { GeoResult } from "../../lib/member-calendar/geo";
-import type { ProfileResponse, ProfileUpdateRequest } from "../../lib/member-calendar/profile";
+import type {
+  BirthdaysResponse,
+  ProfileResponse,
+  ProfileUpdateRequest,
+} from "../../lib/member-calendar/profile";
 import type {
   PhotoCreateRequest,
   PhotoCreateResponse,
@@ -110,6 +114,8 @@ export const isDiscordRequired = (error: unknown) =>
 /** A profile by address, or `me` for the member's own (PRD 024, R10). */
 export const fetchProfile = (slug: string) =>
   request<ProfileResponse>(`/api/profile?${new URLSearchParams({ slug })}`);
+
+export const fetchBirthdays = () => request<BirthdaysResponse>("/api/birthdays");
 
 export const saveProfile = (update: ProfileUpdateRequest) =>
   request<ProfileResponse>("/api/profile", {

@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { FaChevronDown, FaDiscord, FaRegUser } from "react-icons/fa6";
-import { profileUrl } from "../../lib/member-calendar/profile";
+import { BIRTHDAYS_PATH, profileUrl } from "../../lib/member-calendar/profile";
 import type { DiscordLinkState } from "../../lib/member-calendar/types";
 import {
   calendarBoardNotice,
@@ -145,6 +145,11 @@ export default function UserMenu({
         {isOrganizer && (
           <a className="mc-user__item" href={LATE_CHANGES_CSV} download onClick={close}>
             Export Late Changes
+          </a>
+        )}
+        {isOrganizer && (
+          <a className="mc-user__item" href={BIRTHDAYS_PATH}>
+            Birthday List
           </a>
         )}
         {isOrganizer && calendarBoard && (

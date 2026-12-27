@@ -179,6 +179,112 @@ export function changeAllowance(submissions: number[], now = Date.now()): Change
   return { remaining, reopensAt: reopensAt === null ? null : new Date(reopensAt).toISOString() };
 }
 
+/* --- Birthdays (R5) ------------------------------------------------------- */
+
+/** Month and day; the year is optional, and only its owner ever sees it (R5.1). */
+export interface Birthday {
+  month: number;
+  day: number;
+  year: number | null;
+}
+
+export const BIRTH_YEAR_MIN = 1900;
+
+export const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Days in each month, Feb 29 included (R2.1). */
+export const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+export type BirthdayProblem = "month" | "day" | "year";
+
+export const BIRTHDAY_PROBLEMS: Record<BirthdayProblem, string> = {
+  month: "Choose a month.",
+  day: "That day isn't in that month.",
+  year: `Use a year from ${BIRTH_YEAR_MIN} to this year, or leave it empty.`,
+};
+
+const isLeapYear = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Checks a birthday against R2.1. Null when it's allowed. */
+export function birthdayProblem(b: Birthday, now = Date.now()): BirthdayProblem | null {
+  if (!Number.isInteger(b.month) || b.month < 1 || b.month > 12) return "month";
+  if (!Number.isInteger(b.day) || b.day < 1 || b.day > DAYS_IN_MONTH[b.month - 1]) return "day";
+  if (b.year === null) return null;
+  const today = clubDate(now);
+  if (!Number.isInteger(b.year) || b.year < BIRTH_YEAR_MIN) return "year";
+  if (b.month === 2 && b.day === 29 && !isLeapYear(b.year)) return "day";
+  // Not after today.
+  if (`${b.year}-${pad2(b.month)}-${pad2(b.day)}` > today) return "year";
+  return null;
+}
+
+/** How a birthday is written in the change log: `YYYY-MM-DD`, or `--MM-DD` without a year (ISO 8601). */
+export const birthdayValue = (b: Birthday) =>
+  `${b.year === null ? "-" : b.year}-${pad2(b.month)}-${pad2(b.day)}`;
+
+/** "March 6" (R5.1: never the year). */
+export const formatBirthday = (b: Pick<Birthday, "month" | "day">) =>
+  `${MONTH_NAMES[b.month - 1]} ${b.day}`;
+
+/**
+ * The next time the birthday comes round, from `today` (YYYY-MM-DD, Eastern):
+ * today counts. Feb 29 falls on Feb 28 in other years (R5.3). `age` is the age
+ * the member turns that day, when the year is set.
+ */
+export function nextBirthday(
+  b: Birthday,
+  today: string,
+): { date: string; daysAway: number; age: number | null } {
+  const [y] = today.split("-").map(Number);
+  const on = (year: number) => {
+    const day = b.month === 2 && b.day === 29 && !isLeapYear(year) ? 28 : b.day;
+    return `${year}-${pad2(b.month)}-${pad2(day)}`;
+  };
+  const year = on(y) >= today ? y : y + 1;
+  const date = on(year);
+  const daysAway = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
+  return { date, daysAway, age: b.year === null ? null : year - b.year };
+}
+
+/** One row of the officers' birthday list (R5.3). */
+export interface BirthdayEntry {
+  slug: string;
+  name: string;
+  discordUsername: string | null;
+  month: number;
+  day: number;
+  /** The next birthday, YYYY-MM-DD. */
+  date: string;
+  /** 0 is today. */
+  daysAway: number;
+  /** The age the member turns, when they gave a year. */
+  age: number | null;
+}
+
+export interface BirthdaysResponse {
+  ok: true;
+  /** Today, YYYY-MM-DD in America/New_York. */
+  today: string;
+  /** By upcoming birthday, today's first. */
+  birthdays: BirthdayEntry[];
+}
+
+export const BIRTHDAYS_PATH = "/members/birthdays";
+
 /* --- What the API returns (R10) ------------------------------------------- */
 
 export interface ProfileView {
@@ -198,6 +304,8 @@ export interface ProfileView {
   own: boolean;
   /** Own profile only. */
   allowance?: ChangeAllowance;
+  /** Month and day, if set. `year` is null except on the member's own profile (R5.1). */
+  birthday: Birthday | null;
 }
 
 export type ProfileResponse = { ok: true; profile: ProfileView };
@@ -208,4 +316,6 @@ export interface ProfileUpdateRequest {
   slug?: string | null;
   /** A display name, or null to go back to the Google name (R4.6). */
   displayName?: string | null;
+  /** A birthday, or null to remove it (R5). */
+  birthday?: Birthday | null;
 }
