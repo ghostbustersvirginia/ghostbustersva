@@ -1,0 +1,64 @@
+---
+/**
+ * Member profile (PRD 024, R10), at /members/u/<slug>; /members/u/me is the
+ * signed-in member's own. Members only. The page shell is rendered per request
+ * so any slug works; the React island signs in and reads /api/profile.
+ */
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import PageHeader from "../../../components/ui/PageHeader.astro";
+import ProfileApp from "../../../components/MemberProfile/ProfileApp";
+
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "me";
+---
+
+<BaseLayout
+  title="Member Profile"
+  description="A Ghostbusters Virginia member's profile."
+  canonical="/members/u/me"
+  robots="noindex,nofollow"
+>
+  <section class="page" aria-labelledby="member-profile-title">
+    <div class="page-band page-band--white">
+      <div class="container container--mid">
+        <PageHeader
+          id="member-profile-title"
+          title="Member Profile"
+          subtitle="GBVA members' profiles are visible to signed-in members only."
+        />
+      </div>
+    </div>
+
+    <div class="page-band page-band--alt">
+      <div class="container member-profile-container">
+        <ProfileApp slug={slug} client:only="react" />
+        <noscript>
+          <p class="member-profile-noscript">
+            Member profiles need JavaScript. Please enable it and reload the page.
+          </p>
+        </noscript>
+      </div>
+    </div>
+  </section>
+
+  <style>
+    .page-band {
+      padding-block: var(--space-lg);
+    }
+    .member-profile-container {
+      max-width: var(--content-width-wide);
+      margin-inline: auto;
+      padding-inline: var(--space-lg);
+    }
+    .member-profile-noscript {
+      text-align: center;
+      color: var(--color-text-muted);
+    }
+    @media (max-width: 768px) {
+      .member-profile-container {
+        padding-inline: var(--space-md);
+      }
+    }
+  </style>
+</BaseLayout>

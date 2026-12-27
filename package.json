@@ -23,6 +23,7 @@
     "probe:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-probe.ts",
     "probe:public-events": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/public-events-probe.ts",
     "probe:member-profile": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/member-profile-probe.ts",
+    "discord:unlink": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/discord-unlink.ts",
     "sync:public-events": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/sync-public-events.ts",
     "setup:photos": "node --experimental-transform-types --no-warnings --env-file-if-exists=.env.local --import ./scripts/lib/register.mjs scripts/photos-setup.ts",
     "db:generate": "drizzle-kit generate",

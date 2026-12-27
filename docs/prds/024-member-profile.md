@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phase 0 done)
+**Status:** in-progress (phases 0–1 built)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -105,6 +105,32 @@ attendance so that badges can be counted from it.
 calendar and accounts. The answers are under **Probe results**.
 
 ### Phase 1: Discord required, profiles and slugs (R1, R2, R3)
+
+Built:
+
+- Migration `0004_member_profiles` adds `member_profiles` and `member_profile_changes`,
+  with every R2.1 column, so phases 2 and 4 need no new table.
+- `requireMember` refuses a member without a link with `403 discord_required`. It
+  checks Neon on each call, and a failed lookup lets the member through (R10.4).
+  `allowUnlinked` exempts the session and link routes.
+- `/api/auth/discord/start?return=/members/…` keeps the page in a short-lived
+  `gbva_discord_return` cookie, and the callback goes back there (R1.1). Only paths
+  under `/members/` are accepted.
+- The calendar, photo and profile pages show **Link your Discord account** until the
+  member links. A `discord_required` answer from any API call shows it too (R1.4).
+- `/api/auth/discord/unlink` is gone. The user menu has **Change Discord Account** and
+  **My Profile** (R1.3, R9.1). Officers unlink with `npm run discord:unlink -- <email>`.
+- Profiles are made on sign-in, after linking, and by `/members/u/me` for members who
+  signed in before this shipped (R2.3).
+- `/members/u/<slug>` (rendered per request) and `/api/profile` (`GET ?slug=`,
+  `PATCH { slug }`). The page shows the name, Discord username and address. The
+  member's own has **Edit** for the address, with the changes left.
+- **Choosing** a custom address while it follows Discord doesn't count against the
+  limit, since it sets an empty field. Changing or clearing a custom address does
+  (R2.5).
+
+Left for later phases: display name and birthday in the form (R4, R5), the attended
+count (R7.8), and attendee names linking to profiles (R9.2).
 
 ### Phase 2: display name everywhere (R4)
 

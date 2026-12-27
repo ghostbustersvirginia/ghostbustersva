@@ -214,3 +214,67 @@ export const publicEventChanges = pgTable(
     check("public_event_changes_source_check", sql`${t.source} in ('site', 'sync', 'backfill')`),
   ],
 );
+
+/* --- Member profiles (PRD 024) -------------------------------------------- */
+
+/**
+ * One profile per member (PRD 024, R2.1), keyed by a stable ID that never
+ * changes. The slug is the address (R3) and changes with Discord or by choice.
+ * Display name and birthday columns are filled in by later phases (R4, R5).
+ */
+export const memberProfiles = pgTable(
+  "member_profiles",
+  {
+    id: text("id").primaryKey(),
+    memberEmail: text("member_email").notNull().unique("member_profiles_member_email_key"),
+    /** The name from the member's last Google sign-in. */
+    googleName: text("google_name").notNull().default(""),
+    displayName: text("display_name"),
+    /** Lowercased display name; unique, so two members can't share one (R4.2). */
+    displayNameKey: text("display_name_key").unique("member_profiles_display_name_key"),
+    slug: text("slug").notNull().unique("member_profiles_slug_key"),
+    /** True when the member chose the slug; false while it follows Discord (R3.4). */
+    customSlug: boolean("custom_slug").notNull().default(false),
+    birthMonth: integer("birth_month"),
+    birthDay: integer("birth_day"),
+    birthYear: integer("birth_year"),
+    createdAt: at("created_at").notNull().defaultNow(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("member_profiles_birth_month_check", sql`${t.birthMonth} between 1 and 12`),
+    check("member_profiles_birth_day_check", sql`${t.birthDay} between 1 and 31`),
+    check(
+      "member_profiles_birthday_pair_check",
+      sql`(${t.birthMonth} is null) = (${t.birthDay} is null)`,
+    ),
+  ],
+);
+
+/**
+ * Every profile change (R2.2): history, and the count behind the change limit
+ * (R2.5). One save that changes several fields writes one row per field, all
+ * with the same `at`, and counts once. Automatic changes and first-time values
+ * don't count (`counted` false).
+ */
+export const memberProfileChanges = pgTable(
+  "member_profile_changes",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => memberProfiles.id, { onDelete: "cascade" }),
+    field: text("field").notNull(),
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    counted: boolean("counted").notNull(),
+    at: at("at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("member_profile_changes_profile_idx").on(t.profileId, t.at),
+    check(
+      "member_profile_changes_field_check",
+      sql`${t.field} in ('slug', 'display_name', 'birthday')`,
+    ),
+  ],
+);

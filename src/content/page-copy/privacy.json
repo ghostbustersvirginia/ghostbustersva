@@ -77,7 +77,7 @@
     {
       "heading": "How Long We Keep It",
       "paragraphs": [
-        "Form messages stay in volunteer inboxes only as long as they are needed. RSVPs stay on the calendar event until you change or remove them, or the event is deleted. Late RSVP change records are deleted after two years. A linked Discord account stays linked until you unlink it, or for two years after you last linked it. The list of events you've RSVP'd \"Yes\" or \"Maybe\" to, which we use to add you to threads, is deleted after two years without a new RSVP. An access request stays on the membership spreadsheet as part of GBVA's membership records, and you can ask us to remove it. Server logs are kept for a limited time by our hosting provider."
+        "Form messages stay in volunteer inboxes only as long as they are needed. RSVPs stay on the calendar event until you change or remove them, or the event is deleted. Late RSVP change records are deleted after two years. The members area needs a linked Discord account, which stays linked while you use it. Your member profile (its address, and your Google and Discord names) is kept while you are a member. The list of events you've RSVP'd \"Yes\" or \"Maybe\" to, which we use to add you to threads, is deleted after two years without a new RSVP. An access request stays on the membership spreadsheet as part of GBVA's membership records, and you can ask us to remove it. Server logs are kept for a limited time by our hosting provider."
       ]
     },
     {
@@ -87,7 +87,8 @@
         "Change or remove any RSVP at any time from the member calendar.",
         "Sign out of the members area at any time.",
         "Clear your saved home location in the member calendar's map at any time, or don't add one at all.",
-        "Unlink your Discord account in the member calendar at any time. We delete the stored ID and username right away. You stay in threads you already joined, and can leave them in Discord.",
+        "Change the Discord account linked to your membership at any time from the member calendar's account menu. To remove the link entirely, ask us through our contact page; you stay in threads you already joined, and can leave them in Discord.",
+        "Change your profile's address on your member profile page. Only signed-in members can see profiles.",
         "Remove GBVA's sign-in access from your Google Account under Security → Third-party apps & services.",
         "Ask us to see, correct, or delete the information we hold about you through our contact page."
       ]

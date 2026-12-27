@@ -19,6 +19,7 @@ import type {
 } from "../../lib/member-calendar/types";
 import { splitRange } from "../../lib/member-calendar/filters";
 import type { GeoResult } from "../../lib/member-calendar/geo";
+import type { ProfileResponse, ProfileUpdateRequest } from "../../lib/member-calendar/profile";
 import type {
   PhotoCreateRequest,
   PhotoCreateResponse,
@@ -45,6 +46,7 @@ class ConflictBody extends Error {
 const FRIENDLY: Record<string, string> = {
   unauthorized: "Your sign-in expired. Please sign in again.",
   not_member: "Your account is no longer on the member list.",
+  discord_required: "Link your Discord account to use the member area.",
   rate_limited: "Too many requests. Wait a minute and try again.",
   server_error: "Something went wrong talking to Google. Please try again.",
 };
@@ -94,8 +96,27 @@ export const signOut = () => request<{ ok: true }>("/api/auth/logout", { method:
 /** Full-page navigation target that starts "Link Discord" (PRD 010, R1.2). */
 export const DISCORD_LINK_START = "/api/auth/discord/start";
 
-export const unlinkDiscord = () =>
-  request<{ ok: true }>("/api/auth/discord/unlink", { method: "POST" });
+/** "Link Discord" that comes back to this page afterwards (PRD 024, R1.1). */
+export function discordLinkUrl(): string {
+  if (typeof window === "undefined") return DISCORD_LINK_START;
+  const back = `${window.location.pathname}${window.location.search}`;
+  return `${DISCORD_LINK_START}?${new URLSearchParams({ return: back })}`;
+}
+
+/** A member API refused the call until Discord is linked (PRD 024, R1.2). */
+export const isDiscordRequired = (error: unknown) =>
+  error instanceof ApiRequestError && error.code === "discord_required";
+
+/** A profile by address, or `me` for the member's own (PRD 024, R10). */
+export const fetchProfile = (slug: string) =>
+  request<ProfileResponse>(`/api/profile?${new URLSearchParams({ slug })}`);
+
+export const saveProfile = (update: ProfileUpdateRequest) =>
+  request<ProfileResponse>("/api/profile", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
 
 export async function fetchEvents(
   start: Date,
