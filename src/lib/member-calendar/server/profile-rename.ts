@@ -9,6 +9,9 @@
  *
  * Both writes happen under the RSVP sync lock, so the sync never sees the
  * member missing and never records the gap as an RSVP change.
+ *
+ * When the member can't be put back, the attendee entry is recorded and the
+ * daily cron puts them back (rename-repair.ts).
  */
 import { SYNC_FUTURE_DAYS } from "./discord-watch";
 import { memberEnv } from "./env";
@@ -21,6 +24,7 @@ import {
   type GoogleEvent,
 } from "./google-api";
 import { normalizeEmail } from "./logic";
+import { recordRenameRepair } from "./rename-repair";
 import { withSyncLock } from "./store";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,7 +34,7 @@ const READD_ATTEMPTS = 4;
 export interface RenameOutcome {
   /** Events the member was renamed on. */
   renamed: string[];
-  /** Events the member was left off: logged as errors, to put back by hand. */
+  /** Events the member was left off: recorded for the daily cron to put back. */
   removed: string[];
   /** Events that couldn't be renamed, with the member still on them. */
   failed: string[];
@@ -81,9 +85,17 @@ async function renameOne(
       return "renamed";
     } catch (error) {
       if (attempt === READD_ATTEMPTS) {
+        const recorded = await recordRenameRepair({
+          email,
+          eventId,
+          attendee: renamed,
+          lastError: error instanceof Error ? error.message : String(error),
+        });
         console.error(
           `[profile] rename: ${email} was removed from ${eventId} and couldn't be put back. ` +
-            `Add them back with status ${attendee.responseStatus ?? "needsAction"}.`,
+            (recorded
+              ? "The daily cron will add them back."
+              : `Add them back with status ${attendee.responseStatus ?? "needsAction"}.`),
           error,
         );
         return "removed";

@@ -349,3 +349,34 @@ export const eventAttendance = pgTable(
     check("event_attendance_rsvp_status_check", sql`${t.rsvpStatus} in ('yes', 'maybe')`),
   ],
 );
+
+/**
+ * Members the rename job left off an event (PRD 024, R4.5): it took them off
+ * to change their name and couldn't put them back. The daily cron puts them
+ * back from `attendee`, their own attendee entry with their answer.
+ */
+export const memberRenameRepairs = pgTable(
+  "member_rename_repairs",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    memberEmail: text("member_email").notNull(),
+    eventId: text("event_id").notNull(),
+    /** The Google attendee object to put back. */
+    attendee: jsonb("attendee").notNull(),
+    createdAt: at("created_at").notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    resolvedAt: at("resolved_at"),
+    /** readded | already_back | gone | past | gave_up */
+    outcome: text("outcome"),
+  },
+  (t) => [
+    uniqueIndex("member_rename_repairs_open_key")
+      .on(t.memberEmail, t.eventId)
+      .where(sql`${t.resolvedAt} is null`),
+    check(
+      "member_rename_repairs_outcome_check",
+      sql`${t.outcome} is null or ${t.outcome} in ('readded', 'already_back', 'gone', 'past', 'gave_up')`,
+    ),
+  ],
+);

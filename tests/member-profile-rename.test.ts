@@ -16,6 +16,8 @@ const cal = vi.hoisted(() => ({
 vi.mock("../src/lib/member-calendar/server/env", () => ({
   memberEnv: { calendarId: () => "gbva@group.calendar.google.com" },
 }));
+const recordRenameRepair = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../src/lib/member-calendar/server/rename-repair", () => ({ recordRenameRepair }));
 vi.mock("../src/lib/member-calendar/server/store", () => ({
   withSyncLock: <T>(fn: () => Promise<T>) => fn(),
 }));
@@ -107,13 +109,31 @@ describe("renameOnUpcomingEvents (R4.5)", () => {
     expect((await renameOnUpcomingEvents("egon@gmail.com", "Dr. Egon")).renamed).toEqual(["a"]);
   });
 
-  it("reports, and logs, an event the member was left off", async () => {
+  it("records an event the member was left off, for the cron to repair", async () => {
+    recordRenameRepair.mockClear();
     cal.events.set("a", event("a", [ray, egon()]));
     cal.failReadds = -1;
     const outcome = await renameOnUpcomingEvents("egon@gmail.com", "Dr. Egon");
     expect(outcome.removed).toEqual(["a"]);
+    expect(recordRenameRepair).toHaveBeenCalledWith({
+      email: "egon@gmail.com",
+      eventId: "a",
+      attendee: egon("Dr. Egon"),
+      lastError: expect.any(String),
+    });
     expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("couldn't be put back"),
+      expect.stringContaining("The daily cron will add them back"),
+      expect.anything(),
+    );
+  });
+
+  it("says to add them back by hand when it can't record the repair", async () => {
+    recordRenameRepair.mockResolvedValueOnce(false);
+    cal.events.set("a", event("a", [ray, egon()]));
+    cal.failReadds = -1;
+    await renameOnUpcomingEvents("egon@gmail.com", "Dr. Egon");
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("Add them back with status tentative"),
       expect.anything(),
     );
   });
