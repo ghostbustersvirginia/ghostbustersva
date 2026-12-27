@@ -306,6 +306,8 @@ export interface ProfileView {
   allowance?: ChangeAllowance;
   /** Month and day, if set. `year` is null except on the member's own profile (R5.1). */
   birthday: Birthday | null;
+  /** Events attended (R7.8), or null when it couldn't be counted. */
+  attended: number | null;
 }
 
 export type ProfileResponse = { ok: true; profile: ProfileView };

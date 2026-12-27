@@ -43,6 +43,13 @@
       "when": 1798405016353,
       "tag": "0005_member_rsvps",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798411748340,
+      "tag": "0006_event_attendance",
+      "breakpoints": true
     }
   ]
 }

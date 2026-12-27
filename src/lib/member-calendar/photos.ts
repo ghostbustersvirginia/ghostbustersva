@@ -135,6 +135,8 @@ export interface PhotoCreateRequest {
   eventId: string;
   note?: string;
   items: PhotoCreateItem[];
+  /** Mark the member's attendance with this upload (PRD 024, R7.6). */
+  attendance?: boolean;
 }
 
 export interface PhotoCreateResult {
@@ -151,6 +153,11 @@ export interface PhotoCreateResponse {
   failed: number;
   /** The event's total after this batch (R6.5). */
   total: number;
+  /**
+   * With `attendance`: "marked", or "not_recorded" when no photo was added or
+   * the mark couldn't be written (PRD 024, R7.6).
+   */
+  attendance?: "marked" | "not_recorded";
 }
 
 /** One batch in the upload log (R6.1). */

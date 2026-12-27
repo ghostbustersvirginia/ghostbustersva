@@ -1,6 +1,6 @@
 # PRD 024: Member Profiles and Attendance
 
-**Status:** in-progress (phases 0–4 built)
+**Status:** in-progress (phases 0–5 built; R9.2 left)
 **Author:** Jonathan Cook
 **Date:** 2026-12-27
 
@@ -182,6 +182,28 @@ page had is now `MemberGate`, shared by both pages.
   profiles show it (phase 1).
 
 ### Phase 5: attendance and the review list (R7, R8)
+
+Built: migration `0006_event_attendance`, the rules in `member-calendar/attendance.ts`,
+`db/attendance.ts`, and the mark written in the upload statement (`recordPhotoUpload`).
+Routes: `GET /api/attendance/mine` (the count, the events to mark, and `?event=` for one
+event), `GET`/`DELETE /api/attendance/review` and `/api/attendance/review.csv` for
+officers. Pages: **Mark attendance** and **Events attended** on the profile, attendance
+mode on the upload page, and `/members/attendance` with **Attendance Review** in the
+account menu.
+
+- **Columns beyond R7.1:** `rsvp_status`, the RSVP when the mark was made, for R8.1. The
+  event's title and date come from `member_rsvps`, joined.
+- **Multi-day key (R7.2):** the earliest of the member's days with the same title within 6
+  days of the day marked. A mark on any day of the group also closes the others, so a key
+  that would change (an RSVP to an earlier day added later) can't give a second mark.
+- **Checked twice:** the upload page asks `/api/attendance/mine?event=` before the member
+  chooses photos, and `/api/photos/create` checks again before `batchCreate`, so a
+  refusal adds nothing to the album.
+- **The review list** shows removed marks behind **Show removed**, and can show flagged
+  marks only. A mark is flagged when the RSVP is now No, removed, unanswered or missing,
+  or the event was cancelled.
+
+**Not built:** attendee names linking to profiles (R9.2), which no phase covered.
 
 ## Requirements
 

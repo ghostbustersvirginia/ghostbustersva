@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { FaChevronDown, FaDiscord, FaRegUser } from "react-icons/fa6";
+import { ATTENDANCE_PATH } from "../../lib/member-calendar/attendance";
 import { BIRTHDAYS_PATH, profileUrl } from "../../lib/member-calendar/profile";
 import type { DiscordLinkState } from "../../lib/member-calendar/types";
 import {
@@ -150,6 +151,11 @@ export default function UserMenu({
         {isOrganizer && (
           <a className="mc-user__item" href={BIRTHDAYS_PATH}>
             Birthday List
+          </a>
+        )}
+        {isOrganizer && (
+          <a className="mc-user__item" href={ATTENDANCE_PATH}>
+            Attendance Review
           </a>
         )}
         {isOrganizer && calendarBoard && (

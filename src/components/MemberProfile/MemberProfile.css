@@ -131,6 +131,42 @@
   inline-size: 6ch;
 }
 
+/* Mark attendance (R7.4). */
+.mpr-attendance {
+  display: grid;
+  gap: var(--space-sm);
+  margin-block-start: var(--space-lg);
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.mpr-attendance__title {
+  margin: 0;
+  font-family: var(--font-heading);
+}
+
+.mpr-attendance__list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mpr-attendance__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-block: var(--space-xs);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.mpr-attendance__when {
+  color: var(--color-text-muted);
+}
+
 /* The officers' birthday list (R5.3). */
 .mpr-birthdays {
   inline-size: 100%;
@@ -160,4 +196,73 @@
   .mpr-facts {
     grid-template-columns: 1fr;
   }
+}
+
+/* The officers' attendance review (R8). */
+.mpr-review__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-sm);
+  margin-block: var(--space-md);
+}
+
+.mpr-review__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-block-size: 2.5rem;
+}
+
+.mpr-review {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mpr-review__item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.mpr-review__item--flagged {
+  border-inline-start: 4px solid var(--color-gb-caution);
+}
+
+.mpr-review__item--removed {
+  opacity: 0.65;
+}
+
+.mpr-review__main {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+}
+
+.mpr-review__main p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mpr-review__muted {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.mpr-review__flag {
+  font-weight: 600;
+}
+
+.mpr-review__remove {
+  display: grid;
+  gap: var(--space-xs);
+  flex: 1 1 16rem;
 }
