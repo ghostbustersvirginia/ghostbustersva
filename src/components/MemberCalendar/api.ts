@@ -20,6 +20,11 @@ import type {
 import { splitRange } from "../../lib/member-calendar/filters";
 import type { GeoResult } from "../../lib/member-calendar/geo";
 import type {
+  AttendanceReviewResponse,
+  MyAttendanceResponse,
+  RemoveMarkRequest,
+} from "../../lib/member-calendar/attendance";
+import type {
   BirthdaysResponse,
   ProfileResponse,
   ProfileUpdateRequest,
@@ -114,6 +119,21 @@ export const isDiscordRequired = (error: unknown) =>
 /** A profile by address, or `me` for the member's own (PRD 024, R10). */
 export const fetchProfile = (slug: string) =>
   request<ProfileResponse>(`/api/profile?${new URLSearchParams({ slug })}`);
+
+export const fetchMyAttendance = (eventId?: string) =>
+  request<MyAttendanceResponse>(
+    `/api/attendance/mine${eventId ? `?${new URLSearchParams({ event: eventId })}` : ""}`,
+  );
+
+export const fetchAttendanceReview = () =>
+  request<AttendanceReviewResponse>("/api/attendance/review");
+
+export const removeAttendanceMark = (body: RemoveMarkRequest) =>
+  request<{ ok: true }>("/api/attendance/review", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 export const fetchBirthdays = () => request<BirthdaysResponse>("/api/birthdays");
 

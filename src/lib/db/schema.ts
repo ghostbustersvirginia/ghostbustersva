@@ -17,6 +17,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -313,5 +314,38 @@ export const memberRsvps = pgTable(
       sql`${t.status} in ('yes', 'maybe', 'no', 'none', 'removed')`,
     ),
     check("member_rsvps_source_check", sql`${t.source} in ('site', 'google')`),
+  ],
+);
+
+/**
+ * Attendance marks (PRD 024, R7): a member's own report that they attended an
+ * event, made with a photo upload. A multi-day event has one key for all its
+ * days (R7.2). Officers remove a mark by setting removed_at (R8.3); a removed
+ * mark stays, and the member can mark the event again.
+ */
+export const eventAttendance = pgTable(
+  "event_attendance",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    memberEmail: text("member_email").notNull(),
+    /** The event ID, or for a multi-day event the ID of the member's first day (R7.2). */
+    attendanceKey: text("attendance_key").notNull(),
+    /** The day or occurrence the member marked. */
+    eventId: text("event_id").notNull(),
+    uploadId: integer("upload_id").references(() => photoUploads.id, { onDelete: "set null" }),
+    /** The member's RSVP when they marked it (R8.1). */
+    rsvpStatus: text("rsvp_status").notNull(),
+    markedAt: at("marked_at").notNull().defaultNow(),
+    removedAt: at("removed_at"),
+    removedBy: text("removed_by"),
+    removedReason: text("removed_reason"),
+  },
+  (t) => [
+    uniqueIndex("event_attendance_active_key")
+      .on(t.memberEmail, t.attendanceKey)
+      .where(sql`${t.removedAt} is null`),
+    index("event_attendance_member_idx").on(t.memberEmail, t.markedAt),
+    index("event_attendance_marked_idx").on(t.markedAt),
+    check("event_attendance_rsvp_status_check", sql`${t.rsvpStatus} in ('yes', 'maybe')`),
   ],
 );

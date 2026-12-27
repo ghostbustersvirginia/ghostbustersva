@@ -26,7 +26,17 @@ import {
   type ProfileUpdateRequest,
   type ProfileView,
 } from "../../lib/member-calendar/profile";
-import { ApiRequestError, fetchProfile, saveProfile } from "../MemberCalendar/api";
+import {
+  ATTENDANCE_DAYS,
+  attendanceUploadUrl,
+  type AttendableEvent,
+} from "../../lib/member-calendar/attendance";
+import {
+  ApiRequestError,
+  fetchMyAttendance,
+  fetchProfile,
+  saveProfile,
+} from "../MemberCalendar/api";
 import MemberGate, { ErrorPanel, LoadingPanel } from "./MemberGate";
 
 type ProfileState =
@@ -54,16 +64,20 @@ function allowanceText(profile: ProfileView): string | null {
 export default function ProfileApp({ slug }: { slug: string }) {
   return (
     <MemberGate intro="Member profiles are for signed-in members.">
-      {({ onAuthError }) => <ProfileLoader slug={slug} onAuthError={onAuthError} />}
+      {({ session, onAuthError }) => (
+        <ProfileLoader slug={slug} photos={Boolean(session.photos)} onAuthError={onAuthError} />
+      )}
     </MemberGate>
   );
 }
 
 function ProfileLoader({
   slug,
+  photos,
   onAuthError,
 }: {
   slug: string;
+  photos: boolean;
   onAuthError: (error: unknown) => boolean;
 }) {
   const [state, setState] = useState<ProfileState>({ kind: "loading" });
@@ -106,6 +120,7 @@ function ProfileLoader({
   return (
     <ProfileCard
       profile={state.profile}
+      photos={photos}
       onSaved={(profile) => {
         setState({ kind: "ok", profile });
         window.history.replaceState(window.history.state, "", profileUrl(profile.slug));
@@ -117,10 +132,13 @@ function ProfileLoader({
 
 function ProfileCard({
   profile,
+  photos,
   onSaved,
   onAuthError,
 }: {
   profile: ProfileView;
+  /** Photo uploads are set up, so attendance can be marked (R7.9). */
+  photos: boolean;
   onSaved: (profile: ProfileView) => void;
   onAuthError: (error: unknown) => boolean;
 }) {
@@ -149,6 +167,12 @@ function ProfileCard({
           <>
             <dt>Birthday</dt>
             <dd>{formatBirthday(profile.birthday)}</dd>
+          </>
+        )}
+        {profile.attended !== null && (
+          <>
+            <dt>Events attended</dt>
+            <dd>{profile.attended}</dd>
           </>
         )}
       </dl>
@@ -188,6 +212,7 @@ function ProfileCard({
             </a>
           </p>
         ))}
+      {profile.own && photos && !editing && <MarkAttendance onAuthError={onAuthError} />}
       {!profile.own && (
         <p className="mc-panel__actions">
           <a className="mc-btn mc-btn--ghost" href="/members/calendar">
@@ -415,5 +440,65 @@ function ProfileForm({
         </button>
       </p>
     </form>
+  );
+}
+
+const eventDate = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/**
+ * R7.4: the events the member can mark, newest first. Each opens the upload
+ * page in attendance mode; a photo marks it.
+ */
+function MarkAttendance({ onAuthError }: { onAuthError: (error: unknown) => boolean }) {
+  const [events, setEvents] = useState<AttendableEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchMyAttendance()
+      .then((r) => setEvents(r.eligible))
+      .catch((e) => {
+        if (!onAuthError(e)) setError(e instanceof Error ? e.message : String(e));
+      });
+  }, [onAuthError]);
+
+  return (
+    <section className="mpr-attendance" aria-labelledby="mpr-attendance-title">
+      <h3 id="mpr-attendance-title" className="mpr-attendance__title">
+        Mark attendance
+      </h3>
+      <p className="mpr-help">
+        Events you RSVP&rsquo;d Yes or Maybe to in the last {ATTENDANCE_DAYS} days. Upload a photo
+        from the event to mark that you were there.
+      </p>
+      {error && <p className="mc-alert mc-alert--error">{error}</p>}
+      {!events && !error && <p className="mc-panel__text">Loading…</p>}
+      {events && events.length === 0 && (
+        <p className="mc-panel__text">Nothing to mark right now.</p>
+      )}
+      {events && events.length > 0 && (
+        <ul className="mpr-attendance__list">
+          {events.map((e) => (
+            <li key={e.eventId} className="mpr-attendance__item">
+              <span>
+                <strong>{e.title}</strong>
+                <span className="mpr-attendance__when">
+                  {" "}
+                  · {eventDate.format(new Date(e.start))}
+                </span>
+              </span>
+              <a className="mc-btn" href={attendanceUploadUrl(e.eventId)}>
+                Mark attendance
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

@@ -3,6 +3,7 @@
  * with the site's failure behaviour. Profile writes on sign-in and linking are
  * best effort and never block them (R10.4).
  */
+import { attendedCount } from "../../db/attendance";
 import { getDb, warnDb } from "../../db/client";
 import {
   ensureProfile,
@@ -63,14 +64,22 @@ export async function toProfileView(row: ProfileRow, viewerEmail: string): Promi
     discordUsername: row.discordUsername,
     own,
     birthday: null,
+    attended: null,
   };
+  const db = getDb();
+  if (db) {
+    try {
+      view.attended = await attendedCount(db, row.email);
+    } catch (error) {
+      warnDb("attendedCount", error);
+    }
+  }
   const birthday = rowBirthday(row);
   // The year is the member's own (R5.1).
   if (birthday) view.birthday = own ? birthday : { ...birthday, year: null };
   if (own) {
     view.displayName = row.displayName;
     view.googleName = row.googleName;
-    const db = getDb();
     if (db) view.allowance = await profileAllowance(db, row.id);
   }
   return view;
