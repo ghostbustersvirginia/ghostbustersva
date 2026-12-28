@@ -28,6 +28,8 @@ vi.mock("../src/lib/member-calendar/server/google-api", async () => {
   return { ...google, GoogleApiError };
 });
 vi.mock("../src/lib/member-calendar/server/store", () => store);
+const rsvpRecord = vi.hoisted(() => ({ recordRsvps: vi.fn() }));
+vi.mock("../src/lib/member-calendar/server/rsvp-record", () => rsvpRecord);
 vi.mock("../src/lib/member-calendar/server/env", () => ({
   memberEnv: { calendarId: () => CAL, lateChangeWindowMinutes: () => 120 },
 }));
@@ -162,6 +164,17 @@ describe("applyRsvp", () => {
     expect(store.writeSnapshots).toHaveBeenCalledWith([
       { eventId: "e1", email: "me@gmail.com", status: "declined" },
     ]);
+  });
+
+  it("writes the site's RSVP record (PRD 024, R6.2)", async () => {
+    const current = event("e1", "2030-01-01T10:00:00Z", []);
+    google.getCalendarEvent.mockResolvedValue(current);
+    await applyRsvp({ eventId: "e1", choice: "tentative", scope: "single", member });
+    expect(rsvpRecord.recordRsvps).toHaveBeenCalledWith(
+      [expect.objectContaining({ email: "me@gmail.com", status: "tentative" })],
+      "site",
+    );
+    expect(rsvpRecord.recordRsvps.mock.calls[0][0][0].event.id).toBe("e1");
   });
 
   it("does not record early changes, and removing deletes the fingerprint", async () => {

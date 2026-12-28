@@ -17,6 +17,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -212,5 +213,170 @@ export const publicEventChanges = pgTable(
       sql`${t.action} in ('published', 'updated', 'cancelled', 'restored', 'unpublished')`,
     ),
     check("public_event_changes_source_check", sql`${t.source} in ('site', 'sync', 'backfill')`),
+  ],
+);
+
+/* --- Member profiles (PRD 024) -------------------------------------------- */
+
+/**
+ * One profile per member (PRD 024, R2.1), keyed by a stable ID that never
+ * changes. The slug is the address (R3) and changes with Discord or by choice.
+ * Display name and birthday columns are filled in by later phases (R4, R5).
+ */
+export const memberProfiles = pgTable(
+  "member_profiles",
+  {
+    id: text("id").primaryKey(),
+    memberEmail: text("member_email").notNull().unique("member_profiles_member_email_key"),
+    /** The name from the member's last Google sign-in. */
+    googleName: text("google_name").notNull().default(""),
+    displayName: text("display_name"),
+    /** Lowercased display name; unique, so two members can't share one (R4.2). */
+    displayNameKey: text("display_name_key").unique("member_profiles_display_name_key"),
+    slug: text("slug").notNull().unique("member_profiles_slug_key"),
+    /** True when the member chose the slug; false while it follows Discord (R3.4). */
+    customSlug: boolean("custom_slug").notNull().default(false),
+    birthMonth: integer("birth_month"),
+    birthDay: integer("birth_day"),
+    birthYear: integer("birth_year"),
+    createdAt: at("created_at").notNull().defaultNow(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("member_profiles_birth_month_check", sql`${t.birthMonth} between 1 and 12`),
+    check("member_profiles_birth_day_check", sql`${t.birthDay} between 1 and 31`),
+    check(
+      "member_profiles_birthday_pair_check",
+      sql`(${t.birthMonth} is null) = (${t.birthDay} is null)`,
+    ),
+  ],
+);
+
+/**
+ * Every profile change (R2.2): history, and the count behind the change limit
+ * (R2.5). One save that changes several fields writes one row per field, all
+ * with the same `at`, and counts once. Automatic changes and first-time values
+ * don't count (`counted` false).
+ */
+export const memberProfileChanges = pgTable(
+  "member_profile_changes",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => memberProfiles.id, { onDelete: "cascade" }),
+    field: text("field").notNull(),
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    counted: boolean("counted").notNull(),
+    at: at("at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("member_profile_changes_profile_idx").on(t.profileId, t.at),
+    check(
+      "member_profile_changes_field_check",
+      sql`${t.field} in ('slug', 'display_name', 'birthday')`,
+    ),
+  ],
+);
+
+/**
+ * The site's own record of RSVPs (PRD 024, R6): one row per member per event
+ * (each occurrence of a series is its own event). Google Calendar stays the
+ * source of truth; this is what attendance marking (R7) reads, kept forever.
+ */
+export const memberRsvps = pgTable(
+  "member_rsvps",
+  {
+    eventId: text("event_id").notNull(),
+    memberEmail: text("member_email").notNull(),
+    /** `none` is a guest who hasn't answered (Google's needsAction). */
+    status: text("status").notNull(),
+    eventTitle: text("event_title").notNull(),
+    /** Midnight America/New_York for all-day events. */
+    eventStart: at("event_start").notNull(),
+    eventEnd: at("event_end").notNull(),
+    /**
+     * For a day of a multi-day event (PRD 017): its normalized base title. Days
+     * with the same title starting within 6 days are one event (R7.2).
+     */
+    dayGroupTitle: text("day_group_title"),
+    cancelled: boolean("cancelled").notNull().default(false),
+    source: text("source").notNull(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "member_rsvps_pkey", columns: [t.eventId, t.memberEmail] }),
+    index("member_rsvps_member_idx").on(t.memberEmail, t.eventStart),
+    index("member_rsvps_start_idx").on(t.eventStart),
+    check(
+      "member_rsvps_status_check",
+      sql`${t.status} in ('yes', 'maybe', 'no', 'none', 'removed')`,
+    ),
+    check("member_rsvps_source_check", sql`${t.source} in ('site', 'google')`),
+  ],
+);
+
+/**
+ * Attendance marks (PRD 024, R7): a member's own report that they attended an
+ * event, made with a photo upload. A multi-day event has one key for all its
+ * days (R7.2). Officers remove a mark by setting removed_at (R8.3); a removed
+ * mark stays, and the member can mark the event again.
+ */
+export const eventAttendance = pgTable(
+  "event_attendance",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    memberEmail: text("member_email").notNull(),
+    /** The event ID, or for a multi-day event the ID of the member's first day (R7.2). */
+    attendanceKey: text("attendance_key").notNull(),
+    /** The day or occurrence the member marked. */
+    eventId: text("event_id").notNull(),
+    uploadId: integer("upload_id").references(() => photoUploads.id, { onDelete: "set null" }),
+    /** The member's RSVP when they marked it (R8.1). */
+    rsvpStatus: text("rsvp_status").notNull(),
+    markedAt: at("marked_at").notNull().defaultNow(),
+    removedAt: at("removed_at"),
+    removedBy: text("removed_by"),
+    removedReason: text("removed_reason"),
+  },
+  (t) => [
+    uniqueIndex("event_attendance_active_key")
+      .on(t.memberEmail, t.attendanceKey)
+      .where(sql`${t.removedAt} is null`),
+    index("event_attendance_member_idx").on(t.memberEmail, t.markedAt),
+    index("event_attendance_marked_idx").on(t.markedAt),
+    check("event_attendance_rsvp_status_check", sql`${t.rsvpStatus} in ('yes', 'maybe')`),
+  ],
+);
+
+/**
+ * Members the rename job left off an event (PRD 024, R4.5): it took them off
+ * to change their name and couldn't put them back. The daily cron puts them
+ * back from `attendee`, their own attendee entry with their answer.
+ */
+export const memberRenameRepairs = pgTable(
+  "member_rename_repairs",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    memberEmail: text("member_email").notNull(),
+    eventId: text("event_id").notNull(),
+    /** The Google attendee object to put back. */
+    attendee: jsonb("attendee").notNull(),
+    createdAt: at("created_at").notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    resolvedAt: at("resolved_at"),
+    /** readded | already_back | gone | past | gave_up */
+    outcome: text("outcome"),
+  },
+  (t) => [
+    uniqueIndex("member_rename_repairs_open_key")
+      .on(t.memberEmail, t.eventId)
+      .where(sql`${t.resolvedAt} is null`),
+    check(
+      "member_rename_repairs_outcome_check",
+      sql`${t.outcome} is null or ${t.outcome} in ('readded', 'already_back', 'gone', 'past', 'gave_up')`,
+    ),
   ],
 );

@@ -10,6 +10,7 @@ import { getThreadRecordsFollowing, seriesKey } from "./discord-threads";
 import { isDiscordThreadUrl } from "./logic";
 import { findMapsLinks } from "../maps-links";
 import { resolveShortLinks } from "./maps-resolver";
+import { lookupProfileSlugs } from "./profiles";
 
 const MAX_RANGE_DAYS = 100;
 
@@ -38,8 +39,9 @@ export async function normalizeForViewer(
   const emails = events.flatMap((e) =>
     personAttendees(e, calendarId, excludedEmails).map((a) => normalizeEmail(a.email)),
   );
-  const [names, fingerprints, resolvedLinks] = await Promise.all([
+  const [names, profileSlugs, fingerprints, resolvedLinks] = await Promise.all([
     getMemberNames(emails),
+    lookupProfileSlugs(emails),
     getFingerprints(
       events.map((e) => e.id),
       viewer,
@@ -52,6 +54,7 @@ export async function normalizeForViewer(
       excludedEmails,
       viewerEmail: viewer,
       storedNames: names,
+      profileSlugs,
       storedFingerprint: fingerprints.get(event.id),
       resolvedLinks,
     }),

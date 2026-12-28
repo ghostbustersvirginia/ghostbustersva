@@ -40,6 +40,7 @@ import EditableLocation from "./EventEditor/EditableLocation";
 import EditableWhen from "./EventEditor/EditableWhen";
 import ImageDialog, { KEEP_IMAGE, type ImageChoice } from "./EventEditor/ImageDialog";
 import { useEventDraft } from "./EventEditor/useEventDraft";
+import { profileUrl } from "../../lib/member-calendar/profile";
 import PublicPill from "./PublicPill";
 
 interface Props {
@@ -816,7 +817,8 @@ export default function EventDialog({
                   <ul>
                     {people.map((p, i) => (
                       <li key={`${p.name}-${i}`}>
-                        {p.name}
+                        {/* Members' profiles (PRD 024, R9.2). */}
+                        {p.slug ? <a href={profileUrl(p.slug)}>{p.name}</a> : p.name}
                         {p.isMe && " (you)"}
                       </li>
                     ))}

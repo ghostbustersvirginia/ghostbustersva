@@ -136,6 +136,12 @@ export async function readLateChanges(from: Date, to: Date): Promise<LateChangeR
 /** Organizers' log, a page at a time (R3.3). */
 export const PHOTO_UPLOADS_PAGE = 100;
 
+/** The attendance mark a photo upload makes (PRD 024, R7.6). */
+export interface UploadAttendance {
+  key: string;
+  rsvpStatus: "yes" | "maybe";
+}
+
 /**
  * Inserts one batch and its photos in a single statement, so they land together
  * on both Neon's HTTP driver and PGlite. Returns false when the batch was
@@ -146,6 +152,20 @@ export async function insertPhotoUpload(
   eventId: string,
   entry: PhotoUploadLogEntry,
 ): Promise<boolean> {
+  return (await recordPhotoUpload(db, eventId, entry)).uploaded;
+}
+
+/**
+ * insertPhotoUpload, plus the attendance mark when one is given, in the same
+ * statement (PRD 024, R7.6). `marked` is false when the member already had an
+ * active mark for the event, or the batch was already there.
+ */
+export async function recordPhotoUpload(
+  db: Db,
+  eventId: string,
+  entry: PhotoUploadLogEntry,
+  attendance?: UploadAttendance,
+): Promise<{ uploaded: boolean; marked: boolean }> {
   const items = entry.photos.map((photo, position) => ({
     position,
     file_name: photo.fileName,
@@ -171,10 +191,21 @@ export async function insertPhotoUpload(
         as item(position int, file_name text, media_item_id text, product_url text, caption text)
       on conflict on constraint photo_upload_items_media_item_key do nothing
       returning 1
+    ), marked as (
+      insert into event_attendance
+        (member_email, attendance_key, event_id, upload_id, rsvp_status, marked_at)
+      select ${norm(entry.email)}, ${attendance?.key ?? ""}, ${eventId}, upload.id,
+             ${attendance?.rsvpStatus ?? "yes"}, ${entry.at}::timestamptz
+      from upload
+      where ${attendance ? 1 : 0} = 1
+      on conflict (member_email, attendance_key) where removed_at is null do nothing
+      returning 1
     )
-    select count(*)::int as uploads from upload
+    select (select count(*) from upload)::int as uploads,
+           (select count(*) from marked)::int as marked
   `);
-  return (rowsOf<{ uploads: number }>(result)[0]?.uploads ?? 0) > 0;
+  const row = rowsOf<{ uploads: number; marked: number }>(result)[0];
+  return { uploaded: (row?.uploads ?? 0) > 0, marked: (row?.marked ?? 0) > 0 };
 }
 
 async function photoTotal(db: Db, eventId: string): Promise<number> {
@@ -205,6 +236,30 @@ export async function appendPhotoUpload(
   } catch (error) {
     warnDb("appendPhotoUpload", error);
     return null;
+  }
+}
+
+/**
+ * appendPhotoUpload with an attendance mark (PRD 024, R7.6). Never throws: the
+ * photos are already in the album. `marked` is false when the mark couldn't be
+ * written, including when the database is down.
+ */
+export async function appendAttendanceUpload(
+  eventId: string,
+  entry: PhotoUploadLogEntry,
+  attendance: UploadAttendance,
+): Promise<{ total: number | null; marked: boolean }> {
+  const db = getDb();
+  if (!db) {
+    console.error("[member-calendar] Attendance not recorded: the database is not configured");
+    return { total: null, marked: false };
+  }
+  try {
+    const { marked } = await recordPhotoUpload(db, eventId, entry, attendance);
+    return { total: await photoTotal(db, eventId), marked };
+  } catch (error) {
+    warnDb("appendAttendanceUpload", error);
+    return { total: null, marked: false };
   }
 }
 

@@ -48,7 +48,7 @@
       "heading": "Discord",
       "paragraphs": [
         "Members can choose to link their Discord account in the member calendar. When you link it, Discord tells us your Discord user ID and username, and we store both. We use them only to add you to the GBVA Discord server's thread for an event when you RSVP \"Yes\" or \"Maybe\", on the site or in Google Calendar, including events you RSVP'd to before you linked. If you remove your RSVP and have no \"Yes\" or \"Maybe\" left on that event, or on the next six months of a repeating event, we remove you from its thread. Changing your RSVP to \"No\" leaves you in the thread. To make that work, we keep a list of the events each member RSVPs \"Yes\" or \"Maybe\" to, whether or not they've linked Discord. We don't get your Discord password, messages, or server list, and we don't keep any access to your Discord account after linking.",
-        "Only you can see which Discord account you linked. Other members don't see your Discord ID or username on the site, though anyone in an event thread can see who has joined it, as on any Discord thread.",
+        "Your Discord username is shown on your member profile, which only signed-in members can see. Your Discord ID is never shown. Anyone in an event thread can see who has joined it, as on any Discord thread.",
         "When the first member RSVPs \"Yes\" or \"Maybe\" to an event, we start a thread for it in the GBVA Discord server. The thread's first message shows the event's title, date, location, a link to the calendar, and how many members have RSVP'd \"Yes\" and \"Maybe\". It shows counts only, never names. When an event's title, time, or location changes, or it's cancelled, we post a short notice in its thread. Messages posted in threads are stored by Discord under Discord's own privacy policy."
       ]
     },
@@ -77,7 +77,7 @@
     {
       "heading": "How Long We Keep It",
       "paragraphs": [
-        "Form messages stay in volunteer inboxes only as long as they are needed. RSVPs stay on the calendar event until you change or remove them, or the event is deleted. Late RSVP change records are deleted after two years. A linked Discord account stays linked until you unlink it, or for two years after you last linked it. The list of events you've RSVP'd \"Yes\" or \"Maybe\" to, which we use to add you to threads, is deleted after two years without a new RSVP. An access request stays on the membership spreadsheet as part of GBVA's membership records, and you can ask us to remove it. Server logs are kept for a limited time by our hosting provider."
+        "Form messages stay in volunteer inboxes only as long as they are needed. RSVPs stay on the calendar event until you change or remove them, or the event is deleted. The site also keeps its own record of your RSVPs (the event, its date and your answer) for as long as you are a member, for member features such as marking events you attended. Late RSVP change records are deleted after two years. The members area needs a linked Discord account, which stays linked while you use it. Your member profile (its address, your display name, your birthday if you add one, and your Google and Discord names) and the events you marked as attended are kept while you are a member. The list of events you've RSVP'd \"Yes\" or \"Maybe\" to, which we use to add you to threads, is deleted after two years without a new RSVP. An access request stays on the membership spreadsheet as part of GBVA's membership records, and you can ask us to remove it. Server logs are kept for a limited time by our hosting provider."
       ]
     },
     {
@@ -87,7 +87,10 @@
         "Change or remove any RSVP at any time from the member calendar.",
         "Sign out of the members area at any time.",
         "Clear your saved home location in the member calendar's map at any time, or don't add one at all.",
-        "Unlink your Discord account in the member calendar at any time. We delete the stored ID and username right away. You stay in threads you already joined, and can leave them in Discord.",
+        "Change the Discord account linked to your membership at any time from the member calendar's account menu. To remove the link entirely, ask us through our contact page; you stay in threads you already joined, and can leave them in Discord.",
+        "Choose a display name, used in place of your Google name on RSVPs, guest lists and photo uploads, and change your profile's address, on your member profile page. Only signed-in members can see profiles.",
+        "Add a birthday to your profile, or remove it. It's optional. Other members see only the month and day. If you add the year, only you see it; officers see the age you are turning, on a birthday list they use to wish members a happy birthday in Discord. Nothing is posted automatically.",
+        "Mark that you attended an event you RSVP'd \"Yes\" or \"Maybe\" to in the last 90 days, by uploading a photo from it from your profile. The photo goes to the shared club album like any other upload, and only an officer can remove it. We record which event you marked, when, and your RSVP at the time. Other members see only how many events you've attended; officers can see your marks and their photos, and can remove a mark.",
         "Remove GBVA's sign-in access from your Google Account under Security → Third-party apps & services.",
         "Ask us to see, correct, or delete the information we hold about you through our contact page."
       ]

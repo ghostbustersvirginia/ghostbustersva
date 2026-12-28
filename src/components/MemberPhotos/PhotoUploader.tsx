@@ -11,6 +11,7 @@ import {
   skipReason,
   type PhotoCreateResponse,
 } from "../../lib/member-calendar/photos";
+import { profileUrl } from "../../lib/member-calendar/profile";
 import { createPhotos, getPhotoUploadToken } from "../MemberCalendar/api";
 import { runPool, TokenKeeper, UPLOAD_CONCURRENCY, uploadWithRetry } from "./upload-engine";
 
@@ -42,6 +43,8 @@ interface Props {
   onAdded: (total: number) => void;
   onAuthError: (error: unknown) => boolean;
   albumUrl: string | null;
+  /** Mark the member's attendance with the first upload that adds a photo (PRD 024, R7.6). */
+  attendance?: boolean;
 }
 
 const STATUS_TEXT: Record<Status, string> = {
@@ -60,7 +63,15 @@ function formatSize(bytes: number): string {
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl }: Props) {
+export default function PhotoUploader({
+  eventId,
+  onAdded,
+  onAuthError,
+  albumUrl,
+  attendance = false,
+}: Props) {
+  // Once marked, later uploads are plain uploads.
+  const [marked, setMarked] = useState<"marked" | "not_recorded" | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const [note, setNote] = useState("");
@@ -177,6 +188,7 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
         response = await createPhotos({
           eventId,
           note,
+          ...(attendance && marked !== "marked" ? { attendance: true } : {}),
           items: todo
             .filter((i) => uploaded.has(i.id))
             .map((i) => ({
@@ -198,6 +210,7 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
           );
         }
         if (response.added > 0) onAdded(response.total);
+        if (response.attendance) setMarked(response.attendance);
       }
       const added = response?.added ?? 0;
       setResult({ added, failed: todo.length - added });
@@ -406,6 +419,18 @@ export default function PhotoUploader({ eventId, onAdded, onAuthError, albumUrl 
         {error && (
           <p className="mc-alert mc-alert--error" role="alert">
             {error}
+          </p>
+        )}
+        {attendance && marked === "marked" && (
+          <p className="mc-alert mc-alert--ok">
+            Your attendance is marked. It counts on your <a href={profileUrl("me")}>profile</a>.
+          </p>
+        )}
+        {attendance && marked === "not_recorded" && result && (
+          <p className="mc-alert mc-alert--warn">
+            {result.added > 0
+              ? "Your photos were added, but your attendance couldn't be recorded. Ask an officer to check it."
+              : "No photos were added, so your attendance isn't marked yet. Try again."}
           </p>
         )}
         {result && (
