@@ -6,7 +6,7 @@
  * rule as the event feed. Counts only: no names, and no No counts (D8, D10).
  */
 import { createHash } from "node:crypto";
-import { eventDeepLink, formatStart } from "./discord-threads";
+import { eventDeepLink, formatStart, photoUploadLink } from "./discord-threads";
 import type { GoogleEvent } from "./google-api";
 import { eventEndMs, type RsvpCounts } from "./logic";
 
@@ -109,7 +109,14 @@ interface Parts {
   head: string[];
   location: string | null;
   link: string;
+  /** The photo upload page: one-off and multi-day events only, when photos are set up. */
+  photos: string | null;
   rsvps: string[];
+}
+
+export interface RenderOptions {
+  /** Photo uploads are set up (PRD 021), so the summary links the upload page. */
+  photos?: boolean;
 }
 
 /** "7:00 AM–5:00 PM", or "All day" (PRD 017, R5.2). */
@@ -143,7 +150,11 @@ function dayRow(row: MultiDayRow, firstLocation: string | null): string {
   return parts.join(" · ");
 }
 
-function multiDayParts(input: Extract<SummaryInput, { kind: "multi-day" }>, nowMs: number): Parts {
+function multiDayParts(
+  input: Extract<SummaryInput, { kind: "multi-day" }>,
+  nowMs: number,
+  photos: boolean,
+): Parts {
   const title = input.title.trim() || "Event";
   const { days } = input;
   const first = days[0];
@@ -163,11 +174,13 @@ function multiDayParts(input: Extract<SummaryInput, { kind: "multi-day" }>, nowM
     : live.every((d) => eventEndMs(d.event) <= nowMs)
       ? ["This event has ended."]
       : ["**RSVPs**", ...days.map((d) => dayRow(d, location))];
-  return { head, location, link: eventDeepLink(next.event.id), rsvps };
+  // Photos go to one day; the day in progress, or the next one.
+  const photoLink = photos && !input.cancelled ? photoUploadLink(next.event.id) : null;
+  return { head, location, link: eventDeepLink(next.event.id), photos: photoLink, rsvps };
 }
 
-function buildParts(input: SummaryInput, nowMs: number): Parts {
-  if (input.kind === "multi-day") return multiDayParts(input, nowMs);
+function buildParts(input: SummaryInput, nowMs: number, photos: boolean): Parts {
+  if (input.kind === "multi-day") return multiDayParts(input, nowMs, photos);
   const lead = input.kind === "one-off" ? input.event : input.master;
   const title = (lead.summary ?? "").trim() || "Event";
   const head = [input.cancelled ? `~~**${title}**~~` : `**${title}**`];
@@ -181,7 +194,8 @@ function buildParts(input: SummaryInput, nowMs: number): Parts {
       : eventEndMs(input.event) <= nowMs
         ? ["This event has ended."]
         : [`**RSVPs:** ${oneOffCounts(input.counts)}`];
-    return { head, location, link: eventDeepLink(input.event.id), rsvps };
+    const photoLink = photos && !input.cancelled ? photoUploadLink(input.event.id) : null;
+    return { head, location, link: eventDeepLink(input.event.id), photos: photoLink, rsvps };
   }
 
   head.push("🔁 Recurring event");
@@ -192,27 +206,39 @@ function buildParts(input: SummaryInput, nowMs: number): Parts {
       ? ["No upcoming dates."]
       : ["**RSVPs**", ...rows.map(seriesRow)];
   // Link the next date, which the calendar can open; the master if none is left.
+  // No photo line: each date gets its own after it ends (discord-photo-prompts.ts).
   const link = eventDeepLink(rows[0]?.event.id ?? input.master.id);
-  return { head, location, link, rsvps };
+  return { head, location, link, photos: null, rsvps };
 }
 
 function join(parts: Parts): string {
   const lines = [...parts.head];
   if (parts.location) lines.push(`📍 ${parts.location}`);
-  lines.push(`🔗 ${parts.link}`, "", ...parts.rsvps);
+  lines.push(`🔗 ${parts.link}`);
+  if (parts.photos) lines.push(`📸 Share your photos: ${parts.photos}`);
+  lines.push("", ...parts.rsvps);
   return lines.join("\n");
 }
 
 /**
- * Renders the summary. Over Discord's 2,000-character limit, the location goes
- * first, then series rows from the end, then the text is cut (R1.8).
+ * Renders the summary. Over Discord's 2,000-character limit, the photo line
+ * goes first, then the location, then series rows from the end, then the text
+ * is cut (R1.8).
  */
-export function renderSummary(input: SummaryInput, nowMs = Date.now()): RenderedSummary {
-  const parts = buildParts(input, nowMs);
+export function renderSummary(
+  input: SummaryInput,
+  nowMs = Date.now(),
+  options: RenderOptions = {},
+): RenderedSummary {
+  const parts = buildParts(input, nowMs, options.photos ?? false);
   const updated = `_Updated ${formatUpdated(nowMs)}_`;
   const fits = (body: string) => body.length + 2 + updated.length <= MESSAGE_MAX;
 
   let body = join(parts);
+  if (!fits(body) && parts.photos) {
+    parts.photos = null;
+    body = join(parts);
+  }
   if (!fits(body) && parts.location) {
     parts.location = null;
     body = join(parts);

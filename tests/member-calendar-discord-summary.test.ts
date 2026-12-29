@@ -26,6 +26,7 @@ vi.mock("../src/lib/member-calendar/server/env", () => ({
   readEnv: () => undefined,
   memberEnv: {
     discordEnabled: () => true,
+    photosEnabled: () => false,
     discordClientId: () => "999",
     discordGuildId: () => "111",
     discordEventsChannelId: () => "222",

@@ -371,6 +371,14 @@ export function eventDeepLink(eventId: string): string {
   return url.toString();
 }
 
+/** The photo upload page for one event or day (PRD 021), for threads. */
+export function photoUploadLink(eventId: string): string {
+  const origin = memberEnv.siteOrigin() || FALLBACK_ORIGIN;
+  const url = new URL("/members/photos", origin);
+  url.searchParams.set("event", eventId);
+  return url.toString();
+}
+
 /** Title, when, location, and deep link. No member names and no counts. */
 export function starterMessage(event: GoogleEvent): string {
   const title = (event.summary ?? "").trim() || "Event";
