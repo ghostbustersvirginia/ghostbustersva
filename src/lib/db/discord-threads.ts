@@ -72,6 +72,24 @@ export async function selectThreads(db: Db, keys: string[]): Promise<Map<string,
   return result;
 }
 
+/**
+ * Thread keys in a stable order (oldest first), a page at a time after
+ * `afterKey`, for jobs that walk every thread.
+ */
+export async function selectThreadKeysAfter(
+  db: Db,
+  afterKey: string | null,
+  limit: number,
+): Promise<string[]> {
+  const rows = await db
+    .select({ key: discordThreads.seriesKey })
+    .from(discordThreads)
+    .where(afterKey === null ? undefined : sql`${discordThreads.seriesKey} > ${afterKey}`)
+    .orderBy(discordThreads.seriesKey)
+    .limit(limit);
+  return rows.map((r) => r.key);
+}
+
 /** Writes the whole record, replacing any earlier one for the key. */
 export async function upsertThread(db: Db, key: string, record: ThreadRow): Promise<void> {
   const columns = toColumns(record);

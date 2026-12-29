@@ -290,7 +290,14 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
     series date or day that ended in the last 26 hours and has a thread gets one message
     thanking members and linking that date's upload page. A Redis marker per event, kept
     14 days, stops a second post; a failed post clears it, so the next run tries again.
-  - Tests: `tests/member-calendar-discord-photos.test.ts`.
+  - **Existing threads** get the line from `discord-summary-upgrade.ts`: the same daily
+    cron refreshes every thread's summary once per `SUMMARY_FORMAT`, in key order within a
+    150-second budget, keeping its place in Redis so a long list carries on at the next
+    run. It waits until photos are set up, so it never records the format as done without
+    the line. Archived threads are left alone, as with any refresh. Bump `SUMMARY_FORMAT`
+    when the summary's text changes for existing threads.
+  - Tests: `tests/member-calendar-discord-photos.test.ts`,
+    `tests/member-calendar-discord-summary-upgrade.test.ts`.
 
 ## Probe results
 
