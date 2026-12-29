@@ -279,6 +279,18 @@ Add them to `memberEnv` in `env.ts`, read at request time like the others.
   **Upload photos** next to its links for started events (R1.4, R1.5).
 - Tests: `tests/member-photos-*.test.ts`, `tests/member-calendar-photos.test.ts`,
   `tests/api-photos-*.test.ts`.
+- **Discord thread links** (added after the PRD): while photos are set up, each event
+  thread links the upload page in two ways.
+  - **In the summary** (the thread's first message), a `📸 Share your photos:` line under
+    the calendar link, for one-off events and multi-day events (the day in progress, or
+    the next). Series summaries have none: they list only upcoming dates. The line is the
+    first thing dropped when the message is too long.
+  - **After each event**, `discord-photo-prompts.ts`, run by the daily
+    `/api/cron/discord-calendar` cron (10:00 UTC, early morning Eastern): every event,
+    series date or day that ended in the last 26 hours and has a thread gets one message
+    thanking members and linking that date's upload page. A Redis marker per event, kept
+    14 days, stops a second post; a failed post clears it, so the next run tries again.
+  - Tests: `tests/member-calendar-discord-photos.test.ts`.
 
 ## Probe results
 

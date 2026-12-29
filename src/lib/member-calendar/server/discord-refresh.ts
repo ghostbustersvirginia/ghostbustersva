@@ -251,7 +251,9 @@ export async function refreshThreadNow(key: string): Promise<RefreshResult> {
     record = await announceChanges(key, record, input);
     // So the sync notices if the event is deleted before it next runs (R5.6).
     if (!input.cancelled) await watchEvents(key, watchedEvents(input));
-    const { content, hash } = renderSummary(input);
+    const { content, hash } = renderSummary(input, Date.now(), {
+      photos: memberEnv.photosEnabled(),
+    });
     if (record.messageId && record.contentHash === hash) return "unchanged";
 
     await waitForSpacing(key);
