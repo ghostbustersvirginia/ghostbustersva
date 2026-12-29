@@ -1,6 +1,7 @@
 /* Member profile (PRD 024, R10). Builds on the member calendar's panel and buttons. */
 
-.mpr-card {
+/* Two classes, so it beats .mc-panel's centering whatever order the bundle puts them in. */
+.mc-panel.mpr-card {
   text-align: start;
 }
 
