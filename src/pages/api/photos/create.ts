@@ -1,12 +1,21 @@
 /**
  * Adds uploaded photos to the club album (PRD 021, R4.3, R6).
- *  POST { eventId, note?, items: [{ uploadToken, fileName }] } → PhotoCreateResponse
+ *  POST { eventId, note?, items: [{ uploadToken, fileName }], attendance? }
+ *    → PhotoCreateResponse
  *
  * The browser has already sent the bytes to Google; this builds each photo's
  * description from the event and the session, then calls batchCreate.
+ *
+ * With `attendance: true` the upload also marks the member's attendance (PRD
+ * 024, R7.6): eligibility is checked first, and the mark is written with the
+ * upload record, only if at least one photo was added.
  */
 import type { APIRoute } from "astro";
+import { getDb } from "../../../lib/db/client";
+import { appendAttendanceUpload, type UploadAttendance } from "../../../lib/db/logs";
+import { INELIGIBLE_MESSAGES } from "../../../lib/member-calendar/attendance";
 import { parseEventTitle } from "../../../lib/member-calendar/chapters";
+import { memberAttendance } from "../../../lib/member-calendar/server/attendance";
 import { memberEnv } from "../../../lib/member-calendar/server/env";
 import {
   checkUploadEvent,
@@ -93,7 +102,7 @@ export const POST: APIRoute = async ({ request }) => {
     );
   }
 
-  let body: { eventId?: unknown; note?: unknown; items?: unknown };
+  let body: { eventId?: unknown; note?: unknown; items?: unknown; attendance?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -103,6 +112,7 @@ export const POST: APIRoute = async ({ request }) => {
   const items = parseItems(body.items);
   if (!eventId || !items) return reply(apiError("invalid_request", 400));
   const note = cleanNote(body.note);
+  const wantsAttendance = body.attendance === true;
 
   try {
     const event = await checkUploadEvent(eventId);
@@ -112,6 +122,32 @@ export const POST: APIRoute = async ({ request }) => {
           ? apiError("not_found", 404, "This event doesn't exist.")
           : apiError("event_not_started", 409, "Photos open when the event starts."),
       );
+    }
+
+    // Checked before anything is added, so a refusal adds no photos (R7.6).
+    let attendance: UploadAttendance | null = null;
+    if (wantsAttendance) {
+      const db = getDb();
+      if (!db) {
+        return reply(
+          apiError("attendance_unavailable", 503, "Attendance can't be marked right now."),
+        );
+      }
+      const result = (await memberAttendance(db, session.email)).check(eventId);
+      if (!result.ok) {
+        return reply(
+          json(
+            {
+              ok: false,
+              error: "attendance_not_eligible",
+              reason: result.reason,
+              message: INELIGIBLE_MESSAGES[result.reason],
+            },
+            409,
+          ),
+        );
+      }
+      attendance = { key: result.key, rsvpStatus: result.rsvpStatus };
     }
 
     // Built here, not taken from the browser, apart from the note and captions (R3.6).
@@ -137,9 +173,10 @@ export const POST: APIRoute = async ({ request }) => {
     const added = created.filter((c) => c.ok);
     const failed = created.length - added.length;
     let total: number | null = null;
+    let marked = false;
     if (added.length > 0) {
       const byToken = new Map(items.map((i) => [i.uploadToken, i]));
-      total = await appendPhotoUpload(eventId, {
+      const entry = {
         at: new Date().toISOString(),
         email: session.email,
         name: session.name,
@@ -154,7 +191,12 @@ export const POST: APIRoute = async ({ request }) => {
           };
         }),
         failed,
-      });
+      };
+      if (attendance) {
+        ({ total, marked } = await appendAttendanceUpload(eventId, entry, attendance));
+      } else {
+        total = await appendPhotoUpload(eventId, entry);
+      }
     }
     total ??= await readPhotoUploadTotal(eventId);
 
@@ -169,6 +211,7 @@ export const POST: APIRoute = async ({ request }) => {
         added: added.length,
         failed,
         total,
+        ...(attendance ? { attendance: marked ? "marked" : "not_recorded" } : {}),
       } satisfies PhotoCreateResponse),
     );
   } catch (error) {

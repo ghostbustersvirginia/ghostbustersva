@@ -23,6 +23,7 @@ import {
 import { hasRequest } from "../../../lib/member-calendar/server/membership-sheet";
 import { saveMemberName } from "../../../lib/member-calendar/server/store";
 import { discordLinkState } from "../../../lib/member-calendar/server/discord-store";
+import { effectiveName, ensureMemberProfile } from "../../../lib/member-calendar/server/profiles";
 import { calendarBoardEnabled } from "../../../lib/member-calendar/server/discord-calendar-board";
 import { checkRateLimit, getIp } from "../../../lib/rate-limit";
 import type { SessionState } from "../../../lib/member-calendar/types";
@@ -34,7 +35,8 @@ const imageEditing = () => Boolean(memberEnv.eventImagesFolderId());
 export const GET: APIRoute = async ({ request }) => {
   const clientId = memberEnv.oauthClientId();
   try {
-    const check = await requireMember(request);
+    // Reports a missing Discord link rather than refusing (PRD 024, R1.6).
+    const check = await requireMember(request, { allowUnlinked: true });
     if (!check.ok) {
       const response = json({ state: "signed-out", clientId } satisfies SessionState);
       const cleared = check.response.headers.get("Set-Cookie");
@@ -110,10 +112,19 @@ export const POST: APIRoute = async ({ request }) => {
       );
     }
 
-    await saveMemberName(user.email, user.name);
+    const discord = await discordLinkState(user.email);
+    // Every member gets a profile on sign-in (PRD 024, R2.3). Best effort.
+    const profile = await ensureMemberProfile({
+      email: user.email,
+      googleName: user.name,
+      ...(discord.enabled ? { discordUsername: discord.username } : {}),
+    });
+    // The display name, if set, is the name everywhere (PRD 024, R4.3).
+    const name = profile ? effectiveName(profile) : user.name;
+    await saveMemberName(user.email, name);
     const session = newSession({
       email: user.email,
-      name: user.name,
+      name,
       isOrganizer: membership.isOrganizer,
       canEditEvents: membership.canEditEvents,
     });
@@ -126,12 +137,12 @@ export const POST: APIRoute = async ({ request }) => {
         clientId,
         user: {
           email: user.email,
-          name: user.name,
+          name,
           isOrganizer: membership.isOrganizer,
           canEditEvents: membership.canEditEvents,
           canEditEventImages: membership.canEditEvents && imageEditing(),
         },
-        discord: await discordLinkState(user.email),
+        discord,
         calendarBoard: membership.isOrganizer && calendarBoardEnabled(),
         photos: memberEnv.photosEnabled(),
       } satisfies SessionState,

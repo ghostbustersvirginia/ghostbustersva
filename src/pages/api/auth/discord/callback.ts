@@ -1,5 +1,6 @@
 /**
- * Discord OAuth2 callback for "Link Discord" (PRD 010, R1.3).
+ * Discord OAuth2 callback for "Link Discord" (PRD 010, R1.3). Linking again
+ * replaces the member's link, which is how they change accounts (PRD 024, R1.3).
  *
  * The state must match the browser's state cookie, still exist in Redis
  * (single use, 10 minutes), and belong to the current session's email. The
@@ -9,6 +10,7 @@ import type { APIRoute } from "astro";
 import { waitUntil } from "@vercel/functions";
 import { backfillMemberThreads } from "../../../../lib/member-calendar/server/discord-members";
 import {
+  clearReturnCookieHeader,
   clearStateCookieHeader,
   readStateCookie,
   redirectToCalendar,
@@ -25,6 +27,7 @@ import {
   saveDiscordLink,
 } from "../../../../lib/member-calendar/server/discord-store";
 import { requireMember } from "../../../../lib/member-calendar/server/http";
+import { ensureMemberProfile } from "../../../../lib/member-calendar/server/profiles";
 import { timingSafeEqual } from "node:crypto";
 
 export const prerender = false;
@@ -36,7 +39,7 @@ function sameState(a: string, b: string): boolean {
 }
 
 export const GET: APIRoute = async ({ request }) => {
-  const clear = [clearStateCookieHeader(request)];
+  const clear = [clearStateCookieHeader(request), clearReturnCookieHeader(request)];
   if (!discordLinkingEnabled()) return redirectToCalendar(request, "unavailable", clear);
 
   const params = new URL(request.url).searchParams;
@@ -61,7 +64,7 @@ export const GET: APIRoute = async ({ request }) => {
       return redirectToCalendar(request, "expired", clear);
     }
 
-    const check = await requireMember(request);
+    const check = await requireMember(request, { allowUnlinked: true });
     if (!check.ok || check.session.email.toLowerCase() !== stateEmail) {
       return redirectToCalendar(request, "expired", clear);
     }
@@ -75,6 +78,13 @@ export const GET: APIRoute = async ({ request }) => {
     }
 
     await saveDiscordLink(check.session.email, identity);
+    // The address follows the Discord username unless the member chose one
+    // (PRD 024, R3.4). Best effort: a failure doesn't undo the link.
+    await ensureMemberProfile({
+      email: check.session.email,
+      newGoogleName: check.session.name,
+      discordUsername: identity.username,
+    });
     // Add the member to threads for series they already RSVP'd to (R4.3),
     // after the redirect so linking doesn't wait on Discord.
     waitUntil(

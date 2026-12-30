@@ -27,6 +27,8 @@ vi.mock("../src/lib/member-calendar/server/env", () => ({
     sessionSecret: () => "test-secret",
     membershipTtlMinutes: () => 720,
     siteOrigin: () => "https://ghostbustersva.com",
+    // Discord linking off: the Discord-required gate (PRD 024, R1) doesn't apply.
+    discordEnabled: () => false,
   },
 }));
 

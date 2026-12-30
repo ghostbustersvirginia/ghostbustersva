@@ -1,18 +1,26 @@
 /**
  * Event photo upload page island (PRD 021, R1, R6.5). Same sign-in as the
  * member calendar; the page only works with an event ID in the URL.
+ *
+ * With `&attendance=1` (PRD 024, R7.5) the upload also marks the member's
+ * attendance, when they can mark that event.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { CalendarEvent, SessionState } from "../../lib/member-calendar/types";
+import { INELIGIBLE_MESSAGES, type IneligibleReason } from "../../lib/member-calendar/attendance";
 import { photosOpen, type PhotoUploadsResponse } from "../../lib/member-calendar/photos";
 import {
   ApiRequestError,
   fetchEvent,
+  fetchMyAttendance,
   fetchPhotoUploads,
   getSession,
+  isDiscordRequired,
   signIn,
   signOut,
 } from "../MemberCalendar/api";
+import DiscordRequiredPanel from "../MemberCalendar/DiscordRequiredPanel";
+import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "../MemberCalendar/discord-status";
 import { formatEventWhen } from "../MemberCalendar/format";
 import { forgetGoogleAccount } from "../MemberCalendar/google-identity";
 import NotMemberPanel from "../MemberCalendar/NotMemberPanel";
@@ -23,6 +31,12 @@ import "../MemberCalendar/MemberCalendar.css";
 import "./MemberPhotos.css";
 
 type EventState = { kind: "loading" } | { kind: "missing" } | { kind: "ok"; event: CalendarEvent };
+type AttendanceState =
+  | { kind: "off" }
+  | { kind: "loading" }
+  | { kind: "eligible" }
+  | { kind: "ineligible"; reason: IneligibleReason }
+  | { kind: "error"; message: string };
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -40,12 +54,17 @@ export default function PhotoUploadApp() {
   const [eventId] = useState(
     () => new URLSearchParams(window.location.search).get("event")?.trim() ?? "",
   );
+  const [attendanceMode] = useState(
+    () => new URLSearchParams(window.location.search).get("attendance") === "1",
+  );
+  const [attendance, setAttendance] = useState<AttendanceState>({ kind: "off" });
   const [session, setSession] = useState<SessionState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [signInError, setSignInError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [eventState, setEventState] = useState<EventState>({ kind: "loading" });
   const [uploads, setUploads] = useState<PhotoUploadsResponse | null>(null);
+  const [discordStatus] = useState(takeDiscordStatus);
 
   useEffect(() => {
     if (!eventId) return;
@@ -62,6 +81,13 @@ export default function PhotoUploadApp() {
 
   const handleAuthError = useCallback(
     (error: unknown) => {
+      // Discord link removed meanwhile: ask for one (PRD 024, R1.1).
+      if (isDiscordRequired(error)) {
+        setSession((s) =>
+          s?.state === "member" ? { ...s, discord: { ...s.discord, username: null } } : s,
+        );
+        return true;
+      }
       if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
         toSignedOut(error.message);
         return true;
@@ -71,7 +97,9 @@ export default function PhotoUploadApp() {
     [toSignedOut],
   );
 
-  const isMember = session?.state === "member";
+  const needsDiscord =
+    session?.state === "member" && session.discord.enabled && !session.discord.username;
+  const isMember = session?.state === "member" && !needsDiscord;
 
   const loadUploads = useCallback(() => {
     fetchPhotoUploads(eventId)
@@ -114,6 +142,26 @@ export default function PhotoUploadApp() {
       });
     loadUploads();
   }, [isMember, eventId, handleAuthError, loadUploads]);
+
+  // R7.5: checked up front, so a member who can't mark it knows before uploading.
+  const photosOn = session?.state === "member" && Boolean(session.photos);
+  useEffect(() => {
+    if (!isMember || !eventId || !attendanceMode || !photosOn) return;
+    setAttendance({ kind: "loading" });
+    fetchMyAttendance(eventId)
+      .then(({ event }) =>
+        setAttendance(
+          !event || event.eligible
+            ? { kind: "eligible" }
+            : { kind: "ineligible", reason: event.reason },
+        ),
+      )
+      .catch((e) => {
+        if (!handleAuthError(e)) {
+          setAttendance({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+        }
+      });
+  }, [isMember, eventId, attendanceMode, photosOn, handleAuthError]);
 
   const handleCredential = useCallback(async (credential: string) => {
     setBusy(true);
@@ -191,6 +239,16 @@ export default function PhotoUploadApp() {
     );
   }
 
+  // Discord is required before uploads (PRD 024, R1.1).
+  if (needsDiscord) {
+    return (
+      <DiscordRequiredPanel
+        notice={discordStatus ? DISCORD_STATUS_MESSAGES[discordStatus] : null}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
   if (eventState.kind === "missing") {
     return (
       <Panel title="Event not found">
@@ -210,17 +268,46 @@ export default function PhotoUploadApp() {
     body = <p className="mc-alert mc-alert--warn">Photo uploads aren't set up yet.</p>;
   } else if (!photosOpen(event.start)) {
     body = <p className="mc-alert mc-alert--warn">Photos open when the event starts.</p>;
+  } else if (attendance.kind === "loading") {
+    body = <p className="mc-panel__text">Loading…</p>;
   } else {
+    const marking = attendance.kind === "eligible";
     body = (
-      <PhotoUploader
-        eventId={event.id}
-        albumUrl={uploads?.albumUrl ?? null}
-        onAuthError={handleAuthError}
-        onAdded={(newTotal) => {
-          setUploads((u) => (u ? { ...u, total: newTotal } : u));
-          if (session.user.isOrganizer) loadUploads();
-        }}
-      />
+      <>
+        {marking && (
+          <div className="mc-alert mc-alert--ok mp-attendance" role="note">
+            <p>
+              <strong>Mark your attendance</strong> by uploading at least one photo from this event.
+              A selfie at the event, or any photo you took there, is best.
+            </p>
+            <p>
+              Your photos go to the shared club album, where everyone with access to the album can
+              see them. Only an officer can remove them.
+            </p>
+          </div>
+        )}
+        {attendance.kind === "ineligible" && (
+          <p className="mc-alert mc-alert--warn">
+            {INELIGIBLE_MESSAGES[attendance.reason]} You can still upload photos.
+          </p>
+        )}
+        {attendance.kind === "error" && (
+          <p className="mc-alert mc-alert--warn">
+            Attendance can&rsquo;t be marked right now ({attendance.message}). You can still upload
+            photos.
+          </p>
+        )}
+        <PhotoUploader
+          eventId={event.id}
+          attendance={marking}
+          albumUrl={uploads?.albumUrl ?? null}
+          onAuthError={handleAuthError}
+          onAdded={(newTotal) => {
+            setUploads((u) => (u ? { ...u, total: newTotal } : u));
+            if (session.user.isOrganizer) loadUploads();
+          }}
+        />
+      </>
     );
   }
 

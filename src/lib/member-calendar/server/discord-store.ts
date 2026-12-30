@@ -135,6 +135,22 @@ export async function deleteDiscordLink(email: string): Promise<void> {
   });
 }
 
+/**
+ * Whether the member has a linked Discord account (PRD 024, R1). Null when the
+ * lookup fails, so callers can let the member through rather than lock everyone
+ * out while Neon is down (PRD 024, R10.4).
+ */
+export async function hasDiscordLink(email: string): Promise<boolean | null> {
+  const client = getDb();
+  if (!client) return null;
+  try {
+    return (await findDiscordLink(client, email)) !== null;
+  } catch (error) {
+    warnDb("hasDiscordLink", error);
+    return null;
+  }
+}
+
 /* --- Session view (R1.1) ------------------------------------------------ */
 
 /** Linking needs the Discord env vars, Redis and the database (the PRD 010 feature switch). */

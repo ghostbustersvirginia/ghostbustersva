@@ -1,18 +1,20 @@
 /**
  * Account menu at the right end of the toolbar (PRD 011, R1). Replaces the
  * signed-in bar: the member's name, their Discord link, then the actions.
+ * Members change Discord accounts rather than unlink (PRD 024, R1.3).
  */
 import { useEffect, useRef, useState } from "react";
 import { FaChevronDown, FaDiscord, FaRegUser } from "react-icons/fa6";
-import type { DiscordLinkState, DiscordLinkStatus } from "../../lib/member-calendar/types";
+import { ATTENDANCE_PATH } from "../../lib/member-calendar/attendance";
+import { BIRTHDAYS_PATH, profileUrl } from "../../lib/member-calendar/profile";
+import type { DiscordLinkState } from "../../lib/member-calendar/types";
 import {
   calendarBoardNotice,
   UPDATING_CALENDAR,
   updateCalendarNotice,
   type Notice,
 } from "../../lib/member-calendar/update-calendar";
-import { DISCORD_LINK_START, unlinkDiscord, updateDiscordCalendar, updateMyCalendar } from "./api";
-import { DISCORD_STATUS_MESSAGES } from "./discord-status";
+import { discordLinkUrl, updateDiscordCalendar, updateMyCalendar } from "./api";
 
 const LATE_CHANGES_CSV = "/api/calendar/late-changes.csv";
 
@@ -22,8 +24,6 @@ interface Props {
   /** Officers: show "Update Discord Calendar" (PRD 016, R4.1). */
   calendarBoard: boolean;
   discord: DiscordLinkState;
-  onDiscordChange: (next: DiscordLinkState, status?: DiscordLinkStatus) => void;
-  onDiscordError: (message: string) => void;
   /** Progress and results of "Update My Calendar" (PRD 012, R4). */
   onNotice: (notice: Notice | null) => void;
   onSignOut: () => void;
@@ -34,13 +34,10 @@ export default function UserMenu({
   isOrganizer,
   calendarBoard,
   discord,
-  onDiscordChange,
-  onDiscordError,
   onNotice,
   onSignOut,
 }: Props) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
-  const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updatingBoard, setUpdatingBoard] = useState(false);
 
@@ -67,19 +64,6 @@ export default function UserMenu({
 
   const close = () => {
     if (detailsRef.current) detailsRef.current.open = false;
-  };
-
-  const handleUnlink = async () => {
-    setBusy(true);
-    try {
-      await unlinkDiscord();
-      onDiscordChange({ ...discord, username: null }, "unlinked");
-      close();
-    } catch (e) {
-      onDiscordError(e instanceof Error ? e.message : DISCORD_STATUS_MESSAGES.error.text);
-    } finally {
-      setBusy(false);
-    }
   };
 
   // It can take a while, so the menu closes and the page shows progress.
@@ -133,11 +117,14 @@ export default function UserMenu({
               </span>
             </p>
           ) : (
-            <a className="mc-user__item mc-user__discord" href={DISCORD_LINK_START}>
+            <a className="mc-user__item mc-user__discord" href={discordLinkUrl()}>
               <FaDiscord aria-hidden="true" /> Link Discord
             </a>
           ))}
         <hr className="mc-user__sep" />
+        <a className="mc-user__item" href={profileUrl("me")}>
+          My Profile
+        </a>
         <button
           type="button"
           className="mc-user__item"
@@ -148,13 +135,27 @@ export default function UserMenu({
           {updating ? "Updating My Calendar…" : "Update My Calendar"}
         </button>
         {discord.enabled && discord.username && (
-          <button type="button" className="mc-user__item" onClick={handleUnlink} disabled={busy}>
-            Unlink Discord
-          </button>
+          <a
+            className="mc-user__item"
+            href={discordLinkUrl()}
+            title="Link a different Discord account in place of this one"
+          >
+            Change Discord Account
+          </a>
         )}
         {isOrganizer && (
           <a className="mc-user__item" href={LATE_CHANGES_CSV} download onClick={close}>
             Export Late Changes
+          </a>
+        )}
+        {isOrganizer && (
+          <a className="mc-user__item" href={BIRTHDAYS_PATH}>
+            Birthday List
+          </a>
+        )}
+        {isOrganizer && (
+          <a className="mc-user__item" href={ATTENDANCE_PATH}>
+            Attendance Review
           </a>
         )}
         {isOrganizer && calendarBoard && (

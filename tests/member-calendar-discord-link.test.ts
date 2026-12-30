@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setDbForTests } from "../src/lib/db/client";
 import { discordLinks, memberSeries } from "../src/lib/db/schema";
 import { createTestDb, type TestDb } from "./helpers/test-db";
+import { findProfileByEmail } from "../src/lib/db/profiles";
 
 /* --- In-memory Redis for OAuth state and Discord threads ------------------ */
 // Links and series live in Neon (PRD 022, R4): each test gets a PGlite database.
@@ -91,7 +92,6 @@ import {
 } from "../src/lib/member-calendar/server/discord-store";
 import { GET as start } from "../src/pages/api/auth/discord/start";
 import { GET as callback } from "../src/pages/api/auth/discord/callback";
-import { POST as unlink } from "../src/pages/api/auth/discord/unlink";
 
 const ORIGIN = "https://ghostbustersva.com";
 const fetchMock = vi.fn();
@@ -271,6 +271,45 @@ describe("GET /api/auth/discord/callback", () => {
     );
   });
 
+  it("gives the member a profile at their Discord username (PRD 024, R3.4)", async () => {
+    discordOk();
+    const state = await createOAuthState("me@gmail.com");
+    await call(callback, callbackRequest({ state, code: "c-1" }, state));
+    expect(await findProfileByEmail(pg.db, "me@gmail.com")).toMatchObject({
+      slug: "spengler",
+      customSlug: false,
+    });
+  });
+
+  it("goes back to the member page the link started from (PRD 024, R1.1)", async () => {
+    discordOk();
+    const startRes = await call(
+      start,
+      new Request(`${ORIGIN}/api/auth/discord/start?return=${encodeURIComponent("/members/u/me")}`),
+    );
+    const returnCookie = startRes.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("gbva_discord_return="))!;
+    expect(returnCookie).toContain("Path=/api/auth/discord");
+
+    const state = await createOAuthState("me@gmail.com");
+    const req = callbackRequest({ state, code: "c-1" }, state);
+    req.headers.set("cookie", `${req.headers.get("cookie")}; ${returnCookie.split(";")[0]}`);
+    const res = await call(callback, req);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/members/u/me?discord=linked`);
+    expect(res.headers.getSetCookie().join()).toContain("gbva_discord_return=;");
+  });
+
+  it("ignores a return path outside the member area", async () => {
+    const res = await call(
+      start,
+      new Request(
+        `${ORIGIN}/api/auth/discord/start?return=${encodeURIComponent("https://evil.example/")}`,
+      ),
+    );
+    expect(res.headers.getSetCookie().join()).toContain("gbva_discord_return=;");
+  });
+
   it("backfills threads for series the member already RSVP'd to (R4.3)", async () => {
     discordOk();
     await addMemberSeries("me@gmail.com", "series1");
@@ -330,17 +369,5 @@ describe("GET /api/auth/discord/callback", () => {
     const res = await call(callback, callbackRequest({ state: "x", code: "c" }));
     expect(res.headers.get("set-cookie")).toContain("gbva_discord_state=;");
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
-  });
-});
-
-describe("POST /api/auth/discord/unlink", () => {
-  it("removes the link", async () => {
-    await saveDiscordLink("me@gmail.com", { id: "d-1", username: "egon" });
-    const res = await call(
-      unlink,
-      new Request(`${ORIGIN}/api/auth/discord/unlink`, { method: "POST" }),
-    );
-    expect(res.status).toBe(200);
-    expect(await getDiscordLink("me@gmail.com")).toBeNull();
   });
 });
