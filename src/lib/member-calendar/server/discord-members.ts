@@ -12,6 +12,7 @@ import {
   removeThreadMember,
   unarchiveThread,
 } from "./discord";
+import { stillGoing } from "./discord-going";
 import { getDiscordLink, getMemberSeries } from "./discord-store";
 import {
   forgetThreadRecord,
@@ -76,6 +77,11 @@ export async function addLinkedMember(
  * Backfill on link (R4.3): adds the member to every existing thread for a series
  * they RSVP'd Yes/Maybe to. One series at a time, so Discord rate limits apply
  * per request as usual. Series without a thread yet are skipped.
+ *
+ * A series stays tracked after a change to No (D4), so each one is checked in
+ * Google first: only a member who still has a Yes or Maybe on it is added,
+ * the same check as leaving a thread. If Google can't be read, the member is
+ * added, as before the check.
  */
 export async function backfillMemberThreads(email: string, discordId: string): Promise<number> {
   const series = await getMemberSeries(email);
@@ -85,6 +91,13 @@ export async function backfillMemberThreads(email: string, discordId: string): P
   const threads = new Map([...found.values()].map(({ key, record }) => [key, record]));
   let added = 0;
   for (const [key, thread] of threads) {
+    let going = true;
+    try {
+      going = await stillGoing(key, thread, email);
+    } catch (error) {
+      console.error(`[discord] couldn't check RSVPs for ${key}; adding the member anyway:`, error);
+    }
+    if (!going) continue;
     if ((await addMemberToThread(key, thread, discordId)) === "added") added++;
   }
   return added;

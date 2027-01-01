@@ -156,7 +156,12 @@ Ships before phase 4 and, ideally, as early as possible, since it starts with no
 It doesn't depend on phases 1–2 and can be built first.
 
 Built: migration `0005_member_rsvps`, `db/member-rsvps.ts`, and `server/rsvp-record.ts`,
-called from `applyRsvp` and `syncRecentEvents` (R6). It starts empty, with no backfill.
+called from `applyRsvp` and `syncRecentEvents` (R6). It started empty, and the sync records
+only changes, so answers from before launch were missing. **Backfill (added after launch):**
+`server/rsvp-backfill.ts`, run once by the daily `renew-watch` cron after its sync, adds a
+row for each guest on Google Calendar events from 365 days ago to 180 days ahead, leaving
+existing rows alone. A Redis marker (`member-rsvps-backfill`) stops it from running again;
+its value has the counts. Tests: `tests/member-rsvps-backfill.test.ts`.
 
 **The rename repair (R4.5)** isn't driven from `member_rsvps`: a `removed` row can't tell a
 failed rename apart from an officer removing the member in Google, since the sync records
@@ -506,7 +511,7 @@ Workspace account and a Gmail bystander with no name.
 
 ## Notes
 
-- `member_rsvps` has no history before it ships, so for the first 90 days only RSVPs made
-  since launch are eligible. Ship phase 3 early.
+- `member_rsvps` had no history when it shipped. The backfill above fills it in from Google
+  Calendar's guest lists. Those hold each guest's current answer only, not earlier ones.
 - Every migration is additive (PRD 022, R2.4).
 - Achievements will read `event_attendance` and use the profile ID.

@@ -1,7 +1,8 @@
 /**
  * Daily Vercel cron: renew the Google Calendar push channel and run a sync
  * as a safety net for missed notifications (PRD 008, R7.5). It also puts
- * back members a rename left off an event (PRD 024, R4.5).
+ * back members a rename left off an event (PRD 024, R4.5), and, once, fills
+ * in the RSVP record from Google Calendar's guest lists (PRD 024, R6).
  */
 import type { APIRoute } from "astro";
 import { timingSafeEqual } from "node:crypto";
@@ -9,6 +10,7 @@ import { memberEnv } from "../../../lib/member-calendar/server/env";
 import { json } from "../../../lib/member-calendar/server/http";
 import { syncPublicEvents } from "../../../lib/member-calendar/server/public-copy-service";
 import { repairRenames } from "../../../lib/member-calendar/server/rename-repair";
+import { backfillMemberRsvps } from "../../../lib/member-calendar/server/rsvp-backfill";
 import {
   renewWatchChannel,
   syncRecentEvents,
@@ -47,6 +49,13 @@ export const GET: APIRoute = async ({ request }) => {
   } catch (error) {
     console.error("[profile] rename repairs failed:", error);
     result.renameRepairs = "failed";
+  }
+  // After the sync, so its rows (newer answers) are in first.
+  try {
+    result.rsvpBackfill = await backfillMemberRsvps();
+  } catch (error) {
+    console.error("[profile] RSVP backfill failed:", error);
+    result.rsvpBackfill = "failed";
   }
   try {
     result.channel = await renewWatchChannel();

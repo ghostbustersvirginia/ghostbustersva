@@ -171,6 +171,11 @@ Server  ──► Google Calendar events.patch      (extendedProperties.private 
 3. **Backfill on link:** for each series key in `member-series:{email}` that has a
    `discord-thread` record, add the member (R4.1). The series are processed one after
    another, with rate limiting handled as in R5.3.
+   - **Only while they're still going** (added later): since a change to No keeps the
+     series key (R4.2), each series is checked in Google first, as PRD 014's leave check
+     does: a Yes or Maybe on the one-off, on an instance in the next 6 months, or on any
+     day of a multi-day event. Without one, the member isn't added. If Google can't be
+     read, they're added, as before. `server/discord-going.ts`.
 4. If the thread is archived (Discord error, or the thread's `thread_metadata.archived`),
    unarchive it with `PATCH /channels/{threadId}` `{ archived: false }` and try the add
    once more.
