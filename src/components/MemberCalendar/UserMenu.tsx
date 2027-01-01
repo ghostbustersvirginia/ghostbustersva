@@ -1,7 +1,8 @@
 /**
  * Account menu at the right end of the toolbar (PRD 011, R1). Replaces the
  * signed-in bar: the member's name, their Discord link, then the actions.
- * Members change Discord accounts rather than unlink (PRD 024, R1.3).
+ * Linking Discord is optional, so members can change accounts or unlink
+ * (PRD 024, R1.3).
  */
 import { useEffect, useRef, useState } from "react";
 import { FaChevronDown, FaDiscord, FaRegUser } from "react-icons/fa6";
@@ -14,7 +15,7 @@ import {
   updateCalendarNotice,
   type Notice,
 } from "../../lib/member-calendar/update-calendar";
-import { discordLinkUrl, updateDiscordCalendar, updateMyCalendar } from "./api";
+import { discordLinkUrl, unlinkDiscord, updateDiscordCalendar, updateMyCalendar } from "./api";
 
 const LATE_CHANGES_CSV = "/api/calendar/late-changes.csv";
 
@@ -43,6 +44,7 @@ export default function UserMenu({
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [updating, setUpdating] = useState(false);
   const [updatingBoard, setUpdatingBoard] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
 
   // Close on an outside click, or on Esc with focus back on the icon (R1.5).
   useEffect(() => {
@@ -83,6 +85,26 @@ export default function UserMenu({
       });
     } finally {
       setUpdating(false);
+    }
+  };
+
+  // Reloads, so the whole page (and a profile's new address) reflects it.
+  const handleUnlink = async () => {
+    close();
+    setUnlinking(true);
+    try {
+      const { slug } = await unlinkDiscord();
+      const onProfile = window.location.pathname.startsWith("/members/u/");
+      const next = new URL(window.location.href);
+      if (onProfile && slug) next.pathname = profileUrl(slug);
+      next.searchParams.set("discord", "unlinked");
+      window.location.assign(next.toString());
+    } catch (e) {
+      setUnlinking(false);
+      onNotice({
+        tone: "error",
+        text: e instanceof Error ? e.message : "Couldn't unlink Discord. Please try again.",
+      });
     }
   };
 
@@ -145,6 +167,17 @@ export default function UserMenu({
           >
             Change Discord Account
           </a>
+        )}
+        {discord.enabled && discord.username && (
+          <button
+            type="button"
+            className="mc-user__item"
+            onClick={handleUnlink}
+            disabled={unlinking}
+            title="Stop using Discord with the member area. You can link again any time."
+          >
+            {unlinking ? "Unlinking Discord…" : "Unlink Discord"}
+          </button>
         )}
         {isOrganizer && (
           <a className="mc-user__item" href={LATE_CHANGES_CSV} download onClick={close}>

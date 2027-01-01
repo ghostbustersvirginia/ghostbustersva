@@ -35,8 +35,7 @@ const imageEditing = () => Boolean(memberEnv.eventImagesFolderId());
 export const GET: APIRoute = async ({ request }) => {
   const clientId = memberEnv.oauthClientId();
   try {
-    // Reports a missing Discord link rather than refusing (PRD 024, R1.6).
-    const check = await requireMember(request, { allowUnlinked: true });
+    const check = await requireMember(request);
     if (!check.ok) {
       const response = json({ state: "signed-out", clientId } satisfies SessionState);
       const cleared = check.response.headers.get("Set-Cookie");

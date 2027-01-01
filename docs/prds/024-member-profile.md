@@ -110,14 +110,15 @@ Built:
 
 - Migration `0004_member_profiles` adds `member_profiles` and `member_profile_changes`,
   with every R2.1 column, so phases 2 and 4 need no new table.
-- `requireMember` refuses a member without a link with `403 discord_required`. It
-  checks Neon on each call, and a failed lookup lets the member through (R10.4).
-  `allowUnlinked` exempts the session and link routes.
 - `/api/auth/discord/start?return=/members/…` keeps the page in a short-lived
-  `gbva_discord_return` cookie, and the callback goes back there (R1.1). Only paths
+  `gbva_discord_return` cookie, and the callback goes back there (R1.2). Only paths
   under `/members/` are accepted.
-- The calendar, photo and profile pages show **Link your Discord account** until the
-  member links. A `discord_required` answer from any API call shows it too (R1.4).
+- **Later, linking became optional (R1):** `requireMember` no longer checks for a link,
+  and `allowUnlinked`, `discord_required`, `hasDiscordLink` and `DiscordRequiredPanel`
+  are gone. The pages show a link attempt's result with `DiscordStatusNotice`, and the
+  member's own profile has **Link Discord**. At first, the pages showed **Link your
+  Discord account** and the APIs answered `403 discord_required` until the member
+  linked.
 - `/api/auth/discord/unlink` is gone. The user menu has **Change Discord Account** and
   **My Profile** (R1.3, R9.1). Officers unlink with `npm run discord:unlink -- <email>`.
 - Profiles are made on sign-in, after linking, and by `/members/u/me` for members who
@@ -214,26 +215,31 @@ best effort: when it fails, names show unlinked.
 
 ## Requirements
 
-### R1. Discord linking is required
+### R1. Discord linking is optional
 
-1. When `discordLinkingEnabled()` is true, every member page (`/members/*` except
-   `/members/privacy`) checks for a Discord link after sign-in. A member without one sees
-   a **Link your Discord account** screen with the existing link flow and nothing else.
-   After linking they return to the page they asked for.
-2. The member APIs (`/api/calendar/*`, `/api/photos/*`, `/api/member/*`,
-   `/api/profile/*`) refuse a member without a link with `403 discord_required`.
-   Exempt: `/api/auth/*`, the cron routes and webhooks.
-3. **Unlink becomes Relink.** The userbar's Unlink action is replaced by **Change Discord
-   account**, which runs the link flow again and replaces the link only when it succeeds.
-   `/api/auth/discord/unlink` is removed for members. Officers can still remove a link by
-   script (`npm run discord:unlink -- <email>`) if an account is lost.
+Changed after launch: linking was first required on every member page and API (a **Link
+your Discord account** screen, and `403 discord_required`). It is now optional.
+
+1. Signing in gives a member the whole member area, with or without a Discord link.
+   Member APIs don't check for one, and no page blocks on it.
+2. Members link from **Link Discord** in the account menu, or on their own profile (shown
+   where the Discord name would be, while linking is set up and they have no link). The
+   link flow returns them to the page they started from, which shows the result once.
+3. **Change or unlink.** The account menu offers a linked member **Change Discord account**,
+   which runs the link flow again and replaces the link only when it succeeds, and
+   **Unlink Discord** (`POST /api/auth/discord/unlink`, back after being removed while
+   linking was required). Unlinking leaves the member in the threads they're in (PRD 010,
+   R1.5), moves a default profile address back to a generated one (R3.3), keeps an address
+   they set, and reloads the page with a notice. Officers can also remove a link by script
+   (`npm run discord:unlink -- <email>`).
 4. Linking a Discord account that's already linked to another member keeps today's
-   behaviour (PRD 010, R1.4): it moves to the new member. The member who lost it is asked
-   to link again on their next visit.
-5. When `discordLinkingEnabled()` is false (local dev, previews without Discord), linking
-   isn't required. Profiles fall back to a generated slug (R3.3).
-6. The session `GET` reports `discord.linked`, and the client shows the link screen
-   without loading the calendar.
+   behaviour (PRD 010, R1.4): it moves to the new member.
+5. A member without a link gets a generated profile address (R3.3), as when
+   `discordLinkingEnabled()` is false (local dev, previews without Discord). Linking later
+   moves a default address to the Discord username (R3.2).
+6. The session `GET` reports the link as `discord.username`. Without one, a member isn't
+   added to event threads: linking later adds them to the threads of events they still
+   have a Yes or Maybe on (PRD 010, R4.3).
 
 ### R2. Profile records
 

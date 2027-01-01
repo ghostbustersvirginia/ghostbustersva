@@ -1,5 +1,5 @@
 /**
- * PRD 024 phase 1: Discord required (R1), profile records (R2) and addresses
+ * PRD 024 phase 1: Discord linking (R1), profile records (R2) and addresses
  * (R3), with the profile API (R10). Neon is an in-memory PGlite database.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -73,6 +73,7 @@ import {
   safeReturnPath,
 } from "../src/lib/member-calendar/server/discord-link-flow";
 import { GET as getProfile, PATCH as patchProfile } from "../src/pages/api/profile";
+import { POST as unlink } from "../src/pages/api/auth/discord/unlink";
 import { createTestDb, type TestDb } from "./helpers/test-db";
 
 const ORIGIN = "https://ghostbustersva.com";
@@ -381,15 +382,13 @@ describe("updateSlug (R2.5, R3.5, R3.6)", () => {
   });
 });
 
-/* --- Discord required (R1) -------------------------------------------------- */
+/* --- Discord optional (R1) -------------------------------------------------- */
 
-describe("requireMember and Discord (R1.2)", () => {
-  it("refuses a member without a link", async () => {
-    const check = await requireMember(memberRequest("/api/calendar/events", "egon@gmail.com"));
-    expect(check.ok).toBe(false);
-    if (check.ok) return;
-    expect(check.response.status).toBe(403);
-    expect(await check.response.json()).toMatchObject({ error: "discord_required" });
+describe("requireMember and Discord (R1)", () => {
+  it("lets a member without a link through", async () => {
+    expect((await requireMember(memberRequest("/api/calendar/events", "egon@gmail.com"))).ok).toBe(
+      true,
+    );
   });
 
   it("lets a linked member through", async () => {
@@ -397,23 +396,56 @@ describe("requireMember and Discord (R1.2)", () => {
     expect((await requireMember(memberRequest("/x", "egon@gmail.com"))).ok).toBe(true);
   });
 
-  it("lets the session and link routes through without a link", async () => {
-    const check = await requireMember(memberRequest("/x", "egon@gmail.com"), {
-      allowUnlinked: true,
-    });
-    expect(check.ok).toBe(true);
-  });
-
-  it("doesn't apply when Discord linking is off (R1.5)", async () => {
-    env.discord = false;
-    expect((await requireMember(memberRequest("/x", "egon@gmail.com"))).ok).toBe(true);
-  });
-
-  it("lets members through when the lookup fails (R10.4)", async () => {
+  it("doesn't read the Discord link at all, so a failed lookup changes nothing", async () => {
     await pg.close();
     pg = await createTestDb();
     await pg.db.execute("drop table discord_links cascade");
     expect((await requireMember(memberRequest("/x", "egon@gmail.com"))).ok).toBe(true);
+  });
+});
+
+describe("POST /api/auth/discord/unlink (R1.3)", () => {
+  const post = (email: string, origin = ORIGIN) =>
+    call(
+      unlink,
+      memberRequest("/api/auth/discord/unlink", email, { method: "POST", headers: { origin } }),
+    );
+
+  it("removes the link and moves a default address back to a generated one", async () => {
+    await link("egon@gmail.com", "spengler");
+    const before = await call(getProfile, memberRequest("/api/profile?slug=me", "egon@gmail.com"));
+    expect((await before.json()).profile.slug).toBe("spengler");
+
+    const res = await post("egon@gmail.com");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.slug).toMatch(/^member-/);
+    expect(await pg.db.select().from(discordLinks)).toEqual([]);
+    const after = await call(getProfile, memberRequest("/api/profile?slug=me", "egon@gmail.com"));
+    expect((await after.json()).profile).toMatchObject({ slug: body.slug, discordUsername: null });
+  });
+
+  it("keeps an address the member set", async () => {
+    await link("egon@gmail.com", "spengler");
+    await call(getProfile, memberRequest("/api/profile?slug=me", "egon@gmail.com"));
+    await pg.db
+      .update(memberProfiles)
+      .set({ slug: "egon", customSlug: true })
+      .where(eq(memberProfiles.memberEmail, "egon@gmail.com"));
+    expect((await (await post("egon@gmail.com")).json()).slug).toBe("egon");
+  });
+
+  it("is fine without a link, and needs a member from this site", async () => {
+    expect((await post("egon@gmail.com")).status).toBe(200);
+    const anon = await call(
+      unlink,
+      new Request(`${ORIGIN}/api/auth/discord/unlink`, {
+        method: "POST",
+        headers: { origin: ORIGIN },
+      }),
+    );
+    expect(anon.status).toBe(401);
+    expect((await post("egon@gmail.com", "https://evil.example")).status).toBe(400);
   });
 });
 
@@ -476,11 +508,14 @@ describe("GET /api/profile", () => {
     expect(res.status).toBe(404);
   });
 
-  it("members only, and Discord required", async () => {
+  it("members only; Discord optional, with a generated address without it", async () => {
     const anon = await call(getProfile, new Request(`${ORIGIN}/api/profile?slug=me`));
     expect(anon.status).toBe(401);
     const unlinked = await call(getProfile, memberRequest("/api/profile?slug=me", "new@gmail.com"));
-    expect(unlinked.status).toBe(403);
+    expect(unlinked.status).toBe(200);
+    const { profile } = await unlinked.json();
+    expect(profile).toMatchObject({ own: true, discordUsername: null });
+    expect(profile.slug).toMatch(/^member-/);
   });
 });
 

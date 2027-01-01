@@ -36,8 +36,7 @@ export const GET: APIRoute = async ({ request }) => {
   if (limited) return redirectToCalendar(request, "error", [], back);
 
   try {
-    // A member without a link is exactly who this is for (PRD 024, R1.2).
-    const check = await requireMember(request, { allowUnlinked: true });
+    const check = await requireMember(request);
     // Signed out or no longer a member: the page shows the sign-in state.
     if (!check.ok) return redirectToCalendar(request, "expired", [], back);
 

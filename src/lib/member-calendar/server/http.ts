@@ -2,7 +2,6 @@
  * Request helpers for member calendar API routes (PRD 008, R1.6, R5.10, R8).
  */
 import { memberEnv } from "./env";
-import { discordLinkingEnabled, hasDiscordLink } from "./discord-store";
 import { isGroupMember } from "./google-api";
 import { lookupEffectiveName } from "./profiles";
 import {
@@ -79,17 +78,12 @@ export type SessionCheck =
 
 export interface RequireMemberOptions {
   organizer?: boolean;
-  /**
-   * Let a member without a linked Discord account through (PRD 024, R1.2): the
-   * session and Discord link routes, which a member needs in order to link.
-   */
-  allowUnlinked?: boolean;
 }
 
 /**
  * Reads the session cookie and re-checks membership once MEMBERSHIP_TTL has
- * passed. Removed members lose access at that point (R1.6). While Discord
- * linking is on, a member must have linked an account (PRD 024, R1.2).
+ * passed. Removed members lose access at that point (R1.6). Linking Discord
+ * is optional (PRD 024, R1): a member without a link gets everything.
  */
 export async function requireMember(
   request: Request,
@@ -126,21 +120,6 @@ export async function requireMember(
 
   if (options.organizer && !session.isOrganizer) {
     return { ok: false, response: apiError("forbidden", 403) };
-  }
-  // A failed lookup (null) lets the member through (PRD 024, R10.4).
-  if (!options.allowUnlinked && discordLinkingEnabled()) {
-    if ((await hasDiscordLink(session.email)) === false) {
-      const headers = setCookie ? { "Set-Cookie": setCookie } : undefined;
-      return {
-        ok: false,
-        response: apiError(
-          "discord_required",
-          403,
-          "Link your Discord account to use the member area.",
-          headers,
-        ),
-      };
-    }
   }
   return { ok: true, session, setCookie };
 }
