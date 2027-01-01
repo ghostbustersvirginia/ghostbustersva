@@ -514,8 +514,18 @@ describe("addMemberToThread (R4.4, R4.5)", () => {
 });
 
 describe("backfillMemberThreads (R4.3)", () => {
+  const email = "me@gmail.com";
+  /** Google's answer for each event: Yes unless listed. */
+  const answers = new Map<string, string>();
+  beforeEach(() => {
+    answers.clear();
+    google.getCalendarEvent.mockImplementation(async (_cal: string, id: string) => ({
+      id,
+      attendees: [{ email, responseStatus: answers.get(id) ?? "accepted" }],
+    }));
+  });
+
   it("adds the member to every tracked series that has a thread", async () => {
-    const email = "me@gmail.com";
     discord.createPublicThread
       .mockResolvedValueOnce({ id: "t-a", type: 11 })
       .mockResolvedValueOnce({ id: "t-b", type: 11 });
@@ -529,7 +539,6 @@ describe("backfillMemberThreads (R4.3)", () => {
   });
 
   it("keeps going after a failed add", async () => {
-    const email = "me@gmail.com";
     discord.createPublicThread
       .mockResolvedValueOnce({ id: "t-a", type: 11 })
       .mockResolvedValueOnce({ id: "t-b", type: 11 });
@@ -538,6 +547,63 @@ describe("backfillMemberThreads (R4.3)", () => {
     discord.addThreadMember.mockRejectedValueOnce(new DiscordApiError(403, 50013));
     expect(await backfillMemberThreads(email, "d-1")).toBe(1);
     expect(discord.addThreadMember).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips an event the member changed to No, though it stays tracked (D4)", async () => {
+    discord.createPublicThread.mockResolvedValueOnce({ id: "t-a", type: 11 });
+    await runDiscordAfterRsvp({ event: oneOff, choice: "accepted", email });
+    await runDiscordAfterRsvp({ event: oneOff, choice: "declined", email });
+    answers.set("evt1", "declined");
+    discord.addThreadMember.mockClear();
+
+    expect(await backfillMemberThreads(email, "d-1")).toBe(0);
+    expect(discord.addThreadMember).not.toHaveBeenCalled();
+    expect(await getMemberSeries(email)).toEqual(["evt1"]);
+  });
+
+  it("skips a series with No on every upcoming date, and adds one with a Yes left", async () => {
+    discord.createPublicThread
+      .mockResolvedValueOnce({ id: "t-s", type: 11 })
+      .mockResolvedValueOnce({ id: "t-s", type: 11 });
+    await runDiscordAfterRsvp({ event: instance, choice: "accepted", email });
+    google.getCalendarEvent.mockImplementation(async (_cal: string, id: string) => ({
+      id,
+      recurrence: ["RRULE:FREQ=MONTHLY"],
+    }));
+    google.listEventInstances.mockResolvedValue([
+      { id: "a", attendees: [{ email, responseStatus: "declined" }] },
+    ]);
+    discord.addThreadMember.mockClear();
+    expect(await backfillMemberThreads(email, "d-1")).toBe(0);
+
+    google.listEventInstances.mockResolvedValue([
+      { id: "a", attendees: [{ email, responseStatus: "declined" }] },
+      { id: "b", attendees: [{ email, responseStatus: "tentative" }] },
+    ]);
+    expect(await backfillMemberThreads(email, "d-1")).toBe(1);
+  });
+
+  it("adds to a multi-day event's thread with a Yes on any day", async () => {
+    db.set(
+      "discord-thread:sat",
+      JSON.stringify({ threadId: "t-m", url: "u", createdAt: 1, days: ["sat", "sun"] }),
+    );
+    await addMemberSeries(email, "sat");
+    answers.set("sat", "declined");
+    expect(await backfillMemberThreads(email, "d-1")).toBe(1);
+
+    answers.set("sun", "declined");
+    discord.addThreadMember.mockClear();
+    expect(await backfillMemberThreads(email, "d-1")).toBe(0);
+    expect(discord.addThreadMember).not.toHaveBeenCalled();
+  });
+
+  it("adds the member when Google can't be read", async () => {
+    discord.createPublicThread.mockResolvedValueOnce({ id: "t-a", type: 11 });
+    await runDiscordAfterRsvp({ event: oneOff, choice: "accepted", email });
+    google.getCalendarEvent.mockRejectedValue(new Error("google down"));
+    discord.addThreadMember.mockClear();
+    expect(await backfillMemberThreads(email, "d-1")).toBe(1);
   });
 });
 
