@@ -123,8 +123,11 @@ export default function MemberGate({
   }
   return (
     <>
-      <HeaderUserMenu session={session} onSignOut={handleSignOut} />
-      {discordStatus && session.discord.enabled && <DiscordStatusNotice status={discordStatus} />}
+      {/* As wide as the panels below them. */}
+      <div className="mpr-notices">
+        <HeaderUserMenu session={session} onSignOut={handleSignOut} />
+        {discordStatus && session.discord.enabled && <DiscordStatusNotice status={discordStatus} />}
+      </div>
       {children({ session, onAuthError })}
     </>
   );
