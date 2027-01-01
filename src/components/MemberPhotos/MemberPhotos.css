@@ -10,6 +10,9 @@
 /* --- Event header ------------------------------------------------------- */
 
 .mp-event {
+  /* BaseLayout gives every <header> z-index 1, which would draw this card over
+     the account menu opening from the page header above it. */
+  z-index: auto;
   padding: var(--space-lg);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
