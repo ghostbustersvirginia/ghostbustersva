@@ -21,7 +21,10 @@ import AttendanceReviewApp from "../../components/MemberProfile/AttendanceReview
           id="member-attendance-title"
           title="Attendance Review"
           subtitle="Attendance members marked with a photo, for officers to review."
-        />
+        >
+          <!-- The attendance review island renders the user menu here once a member signs in. -->
+          <div slot="actions" id="member-calendar-user-menu"></div>
+        </PageHeader>
       </div>
     </div>
 

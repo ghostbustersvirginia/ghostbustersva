@@ -14,11 +14,8 @@ import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "./discord-status";
 import { forgetGoogleAccount } from "./google-identity";
 import NotMemberPanel from "./NotMemberPanel";
 import SignInPanel from "./SignInPanel";
-import UserMenu from "./UserMenu";
+import UserMenu, { USER_MENU_SLOT_ID } from "./UserMenu";
 import "./MemberCalendar.css";
-
-/** Slot in the page header (calendar.astro) that the user menu is rendered into. */
-const USER_MENU_SLOT_ID = "member-calendar-user-menu";
 
 export default function MemberCalendarApp() {
   const [session, setSession] = useState<SessionState | null>(null);

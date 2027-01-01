@@ -26,7 +26,10 @@ const slug = Astro.params.slug ?? "me";
           id="member-profile-title"
           title="Member Profile"
           subtitle="GBVA members' profiles are visible to signed-in members only."
-        />
+        >
+          <!-- The profile island renders the user menu here once a member signs in. -->
+          <div slot="actions" id="member-calendar-user-menu"></div>
+        </PageHeader>
       </div>
     </div>
 
