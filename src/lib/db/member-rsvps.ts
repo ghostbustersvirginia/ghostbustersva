@@ -69,6 +69,49 @@ export async function upsertMemberRsvps(
 }
 
 /**
+ * Adds rows for members with none yet for the event, leaving existing rows as
+ * they are: for the backfill, whose answers may be older than what the site
+ * has since recorded. Returns how many rows were added.
+ */
+export async function insertMemberRsvpsIfAbsent(
+  db: Db,
+  records: RsvpRecord[],
+  now = new Date(),
+): Promise<number> {
+  if (records.length === 0) return 0;
+  const rows = new Map<string, typeof memberRsvps.$inferInsert>();
+  for (const r of records) {
+    const memberEmail = normEmail(r.email);
+    const key = `${r.event.eventId}\n${memberEmail}`;
+    if (rows.has(key)) continue;
+    rows.set(key, {
+      eventId: r.event.eventId,
+      memberEmail,
+      status: r.status,
+      eventTitle: r.event.title,
+      eventStart: r.event.start,
+      eventEnd: r.event.end,
+      dayGroupTitle: r.event.dayGroupTitle,
+      cancelled: false,
+      source: r.source,
+      updatedAt: now,
+    });
+  }
+  let added = 0;
+  const values = [...rows.values()];
+  // A few hundred rows a statement keeps each well under Postgres' parameter limit.
+  for (let i = 0; i < values.length; i += 500) {
+    const inserted = await db
+      .insert(memberRsvps)
+      .values(values.slice(i, i + 500))
+      .onConflictDoNothing({ target: [memberRsvps.eventId, memberRsvps.memberEmail] })
+      .returning({ eventId: memberRsvps.eventId });
+    added += inserted.length;
+  }
+  return added;
+}
+
+/**
  * Brings every row for these events up to date with them (R6.3): title, times
  * and day group, and un-cancels an event that's back. One statement; rows that
  * already match aren't touched. Returns how many rows changed.
