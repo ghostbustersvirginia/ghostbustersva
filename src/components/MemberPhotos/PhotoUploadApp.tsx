@@ -16,13 +16,11 @@ import {
   fetchMyAttendance,
   fetchPhotoUploads,
   getSession,
-  isDiscordRequired,
   signIn,
   signOut,
 } from "../MemberCalendar/api";
-import DiscordRequiredPanel from "../MemberCalendar/DiscordRequiredPanel";
 import HeaderUserMenu from "../MemberCalendar/HeaderUserMenu";
-import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "../MemberCalendar/discord-status";
+import { DiscordStatusNotice, takeDiscordStatus } from "../MemberCalendar/discord-status";
 import { formatEventWhen } from "../MemberCalendar/format";
 import { forgetGoogleAccount } from "../MemberCalendar/google-identity";
 import NotMemberPanel from "../MemberCalendar/NotMemberPanel";
@@ -83,13 +81,6 @@ export default function PhotoUploadApp() {
 
   const handleAuthError = useCallback(
     (error: unknown) => {
-      // Discord link removed meanwhile: ask for one (PRD 024, R1.1).
-      if (isDiscordRequired(error)) {
-        setSession((s) =>
-          s?.state === "member" ? { ...s, discord: { ...s.discord, username: null } } : s,
-        );
-        return true;
-      }
       if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
         toSignedOut(error.message);
         return true;
@@ -99,9 +90,7 @@ export default function PhotoUploadApp() {
     [toSignedOut],
   );
 
-  const needsDiscord =
-    session?.state === "member" && session.discord.enabled && !session.discord.username;
-  const isMember = session?.state === "member" && !needsDiscord;
+  const isMember = session?.state === "member";
 
   const loadUploads = useCallback(() => {
     fetchPhotoUploads(eventId)
@@ -244,17 +233,12 @@ export default function PhotoUploadApp() {
     );
   }
 
-  // Discord is required before uploads (PRD 024, R1.1).
-  if (needsDiscord) {
-    return (
-      <DiscordRequiredPanel
-        notice={discordStatus ? DISCORD_STATUS_MESSAGES[discordStatus] : null}
-        onSignOut={handleSignOut}
-      />
-    );
-  }
-
-  const menu = <HeaderUserMenu session={session} onSignOut={handleSignOut} />;
+  const menu = (
+    <>
+      <HeaderUserMenu session={session} onSignOut={handleSignOut} />
+      {discordStatus && session.discord.enabled && <DiscordStatusNotice status={discordStatus} />}
+    </>
+  );
 
   if (eventState.kind === "missing") {
     return (

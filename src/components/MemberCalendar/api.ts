@@ -55,7 +55,6 @@ class ConflictBody extends Error {
 const FRIENDLY: Record<string, string> = {
   unauthorized: "Your sign-in expired. Please sign in again.",
   not_member: "Your account is no longer on the member list.",
-  discord_required: "Link your Discord account to use the member area.",
   rate_limited: "Too many requests. Wait a minute and try again.",
   server_error: "Something went wrong talking to Google. Please try again.",
 };
@@ -111,10 +110,6 @@ export function discordLinkUrl(): string {
   const back = `${window.location.pathname}${window.location.search}`;
   return `${DISCORD_LINK_START}?${new URLSearchParams({ return: back })}`;
 }
-
-/** A member API refused the call until Discord is linked (PRD 024, R1.2). */
-export const isDiscordRequired = (error: unknown) =>
-  error instanceof ApiRequestError && error.code === "discord_required";
 
 /** A profile by address, or `me` for the member's own (PRD 024, R10). */
 export const fetchProfile = (slug: string) =>

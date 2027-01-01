@@ -33,6 +33,7 @@ import {
 } from "../../lib/member-calendar/attendance";
 import {
   ApiRequestError,
+  discordLinkUrl,
   fetchMyAttendance,
   fetchProfile,
   saveProfile,
@@ -65,7 +66,12 @@ export default function ProfileApp({ slug }: { slug: string }) {
   return (
     <MemberGate intro="Member profiles are for signed-in members.">
       {({ session, onAuthError }) => (
-        <ProfileLoader slug={slug} photos={Boolean(session.photos)} onAuthError={onAuthError} />
+        <ProfileLoader
+          slug={slug}
+          photos={Boolean(session.photos)}
+          discordLinking={session.discord.enabled}
+          onAuthError={onAuthError}
+        />
       )}
     </MemberGate>
   );
@@ -74,10 +80,12 @@ export default function ProfileApp({ slug }: { slug: string }) {
 function ProfileLoader({
   slug,
   photos,
+  discordLinking,
   onAuthError,
 }: {
   slug: string;
   photos: boolean;
+  discordLinking: boolean;
   onAuthError: (error: unknown) => boolean;
 }) {
   const [state, setState] = useState<ProfileState>({ kind: "loading" });
@@ -121,6 +129,7 @@ function ProfileLoader({
     <ProfileCard
       profile={state.profile}
       photos={photos}
+      discordLinking={discordLinking}
       onSaved={(profile) => {
         setState({ kind: "ok", profile });
         window.history.replaceState(window.history.state, "", profileUrl(profile.slug));
@@ -133,12 +142,15 @@ function ProfileLoader({
 function ProfileCard({
   profile,
   photos,
+  discordLinking,
   onSaved,
   onAuthError,
 }: {
   profile: ProfileView;
   /** Photo uploads are set up, so attendance can be marked (R7.9). */
   photos: boolean;
+  /** Discord linking is set up, so a member without a link can link here (R1). */
+  discordLinking: boolean;
   onSaved: (profile: ProfileView) => void;
   onAuthError: (error: unknown) => boolean;
 }) {
@@ -159,6 +171,13 @@ function ProfileCard({
             <span className="sr-only">Discord: </span>
             {profile.discordUsername}
           </p>
+        )}
+        {/* Linking is optional (R1): the member's own profile offers it. */}
+        {!profile.discordUsername && profile.own && discordLinking && (
+          <a className="mpr-discord" href={discordLinkUrl()}>
+            <FaDiscord aria-hidden="true" />
+            Link Discord
+          </a>
         )}
       </div>
       <dl className="mpr-facts">

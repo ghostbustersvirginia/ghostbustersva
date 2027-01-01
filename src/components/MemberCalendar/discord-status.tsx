@@ -1,6 +1,6 @@
 /**
  * Discord link notices for the member pages (PRD 010, R1.3). Linking starts
- * from the user menu (PRD 011, R1) or the link-required panel (PRD 024, R1.1).
+ * from the user menu (PRD 011, R1) or the member's own profile (PRD 024, R1).
  */
 import type { DiscordLinkStatus } from "../../lib/member-calendar/types";
 
@@ -27,4 +27,14 @@ export function takeDiscordStatus(): DiscordLinkStatus | null {
   url.searchParams.delete("discord");
   window.history.replaceState(window.history.state, "", url.toString());
   return value in DISCORD_STATUS_MESSAGES ? (value as DiscordLinkStatus) : null;
+}
+
+/** The result of a Discord link attempt, shown once on the page it returned to. */
+export function DiscordStatusNotice({ status }: { status: DiscordLinkStatus }) {
+  const { tone, text } = DISCORD_STATUS_MESSAGES[status];
+  return (
+    <p className={`mc-alert mc-alert--${tone}`} role={tone === "error" ? "alert" : "status"}>
+      {text}
+    </p>
+  );
 }

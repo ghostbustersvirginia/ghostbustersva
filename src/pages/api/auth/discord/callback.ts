@@ -64,7 +64,7 @@ export const GET: APIRoute = async ({ request }) => {
       return redirectToCalendar(request, "expired", clear);
     }
 
-    const check = await requireMember(request, { allowUnlinked: true });
+    const check = await requireMember(request);
     if (!check.ok || check.session.email.toLowerCase() !== stateEmail) {
       return redirectToCalendar(request, "expired", clear);
     }
