@@ -68,12 +68,12 @@ export default function PhotoUploadApp() {
   const [uploads, setUploads] = useState<PhotoUploadsResponse | null>(null);
   const [discordStatus] = useState(takeDiscordStatus);
 
+  // Loaded even without an event, for the account menu.
   useEffect(() => {
-    if (!eventId) return;
     getSession()
       .then(setSession)
       .catch((e: Error) => setLoadError(e.message));
-  }, [eventId]);
+  }, []);
 
   const toSignedOut = useCallback((message?: string) => {
     forgetGoogleAccount();
@@ -185,17 +185,20 @@ export default function PhotoUploadApp() {
     }
   }, [toSignedOut]);
 
-  // R1.1: no event, no page.
+  // R1.1: no event, no page; a signed-in member still gets the account menu.
   if (!eventId) {
     return (
-      <Panel title="Event not found">
-        <p className="mc-panel__text">
-          Open an event in the member calendar and choose <strong>Upload photos</strong>.
-        </p>
-        <a className="mc-btn" href={backToCalendar()}>
-          Go to the member calendar
-        </a>
-      </Panel>
+      <>
+        {isMember && <HeaderUserMenu session={session} onSignOut={handleSignOut} />}
+        <Panel title="Event not found">
+          <p className="mc-panel__text">
+            Open an event in the member calendar and choose <strong>Upload photos</strong>.
+          </p>
+          <a className="mc-btn" href={backToCalendar()}>
+            Go to the member calendar
+          </a>
+        </Panel>
+      </>
     );
   }
 
