@@ -105,6 +105,10 @@ export const signOut = () => request<{ ok: true }>("/api/auth/logout", { method:
 export const DISCORD_LINK_START = "/api/auth/discord/start";
 
 /** "Link Discord" that comes back to this page afterwards (PRD 024, R1.1). */
+/** Removes the member's Discord link (PRD 024, R1.3); returns their profile address. */
+export const unlinkDiscord = () =>
+  request<{ ok: true; slug: string | null }>("/api/auth/discord/unlink", { method: "POST" });
+
 export function discordLinkUrl(): string {
   if (typeof window === "undefined") return DISCORD_LINK_START;
   const back = `${window.location.pathname}${window.location.search}`;

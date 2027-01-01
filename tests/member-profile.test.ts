@@ -73,6 +73,7 @@ import {
   safeReturnPath,
 } from "../src/lib/member-calendar/server/discord-link-flow";
 import { GET as getProfile, PATCH as patchProfile } from "../src/pages/api/profile";
+import { POST as unlink } from "../src/pages/api/auth/discord/unlink";
 import { createTestDb, type TestDb } from "./helpers/test-db";
 
 const ORIGIN = "https://ghostbustersva.com";
@@ -400,6 +401,51 @@ describe("requireMember and Discord (R1)", () => {
     pg = await createTestDb();
     await pg.db.execute("drop table discord_links cascade");
     expect((await requireMember(memberRequest("/x", "egon@gmail.com"))).ok).toBe(true);
+  });
+});
+
+describe("POST /api/auth/discord/unlink (R1.3)", () => {
+  const post = (email: string, origin = ORIGIN) =>
+    call(
+      unlink,
+      memberRequest("/api/auth/discord/unlink", email, { method: "POST", headers: { origin } }),
+    );
+
+  it("removes the link and moves a default address back to a generated one", async () => {
+    await link("egon@gmail.com", "spengler");
+    const before = await call(getProfile, memberRequest("/api/profile?slug=me", "egon@gmail.com"));
+    expect((await before.json()).profile.slug).toBe("spengler");
+
+    const res = await post("egon@gmail.com");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.slug).toMatch(/^member-/);
+    expect(await pg.db.select().from(discordLinks)).toEqual([]);
+    const after = await call(getProfile, memberRequest("/api/profile?slug=me", "egon@gmail.com"));
+    expect((await after.json()).profile).toMatchObject({ slug: body.slug, discordUsername: null });
+  });
+
+  it("keeps an address the member set", async () => {
+    await link("egon@gmail.com", "spengler");
+    await call(getProfile, memberRequest("/api/profile?slug=me", "egon@gmail.com"));
+    await pg.db
+      .update(memberProfiles)
+      .set({ slug: "egon", customSlug: true })
+      .where(eq(memberProfiles.memberEmail, "egon@gmail.com"));
+    expect((await (await post("egon@gmail.com")).json()).slug).toBe("egon");
+  });
+
+  it("is fine without a link, and needs a member from this site", async () => {
+    expect((await post("egon@gmail.com")).status).toBe(200);
+    const anon = await call(
+      unlink,
+      new Request(`${ORIGIN}/api/auth/discord/unlink`, {
+        method: "POST",
+        headers: { origin: ORIGIN },
+      }),
+    );
+    expect(anon.status).toBe(401);
+    expect((await post("egon@gmail.com", "https://evil.example")).status).toBe(400);
   });
 });
 

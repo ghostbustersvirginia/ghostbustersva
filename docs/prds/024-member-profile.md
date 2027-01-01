@@ -225,10 +225,13 @@ your Discord account** screen, and `403 discord_required`). It is now optional.
 2. Members link from **Link Discord** in the account menu, or on their own profile (shown
    where the Discord name would be, while linking is set up and they have no link). The
    link flow returns them to the page they started from, which shows the result once.
-3. **Unlink stays Relink.** The account menu offers **Change Discord account** to a
-   linked member, which runs the link flow again and replaces the link only when it
-   succeeds. `/api/auth/discord/unlink` stays removed for members. Officers can still
-   remove a link by script (`npm run discord:unlink -- <email>`).
+3. **Change or unlink.** The account menu offers a linked member **Change Discord account**,
+   which runs the link flow again and replaces the link only when it succeeds, and
+   **Unlink Discord** (`POST /api/auth/discord/unlink`, back after being removed while
+   linking was required). Unlinking leaves the member in the threads they're in (PRD 010,
+   R1.5), moves a default profile address back to a generated one (R3.3), keeps an address
+   they set, and reloads the page with a notice. Officers can also remove a link by script
+   (`npm run discord:unlink -- <email>`).
 4. Linking a Discord account that's already linked to another member keeps today's
    behaviour (PRD 010, R1.4): it moves to the new member.
 5. A member without a link gets a generated profile address (R3.3), as when

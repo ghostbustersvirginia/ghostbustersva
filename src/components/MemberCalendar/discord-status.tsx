@@ -12,6 +12,10 @@ export const DISCORD_STATUS_MESSAGES: Record<
     tone: "ok",
     text: "Discord linked. You'll be added to the Discord thread for events you RSVP Yes or Maybe to, including ones you've already RSVP'd to.",
   },
+  unlinked: {
+    tone: "ok",
+    text: "Discord unlinked. You stay in the threads you're already in, and won't be added to new ones.",
+  },
   cancelled: { tone: "warn", text: "Discord linking was cancelled." },
   expired: { tone: "warn", text: "That Discord link attempt expired. Please try again." },
   unavailable: { tone: "warn", text: "Discord linking isn't available right now." },
