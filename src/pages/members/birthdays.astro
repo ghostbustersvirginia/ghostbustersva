@@ -21,7 +21,10 @@ import BirthdaysApp from "../../components/MemberProfile/BirthdaysApp";
           id="member-birthdays-title"
           title="Member Birthdays"
           subtitle="For officers' Discord shout-outs. Members add their birthday on their profile."
-        />
+        >
+          <!-- The birthday list island renders the user menu here once a member signs in. -->
+          <div slot="actions" id="member-calendar-user-menu"></div>
+        </PageHeader>
       </div>
     </div>
 

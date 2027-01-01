@@ -2,10 +2,13 @@
  * The member area's sign-in gate for pages other than the calendar (PRD 024):
  * Google sign-in, membership, and the Discord link (R1). Renders its children
  * only for a signed-in member with Discord linked, and gives them a handler
- * for API errors that end the session.
+ * for API errors that end the session. Like the calendar, it renders the
+ * account menu into the page header's slot, if the page has one.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { SessionState } from "../../lib/member-calendar/types";
+import type { Notice } from "../../lib/member-calendar/update-calendar";
 import {
   ApiRequestError,
   getSession,
@@ -18,6 +21,7 @@ import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "../MemberCalendar/di
 import { forgetGoogleAccount } from "../MemberCalendar/google-identity";
 import NotMemberPanel from "../MemberCalendar/NotMemberPanel";
 import SignInPanel from "../MemberCalendar/SignInPanel";
+import UserMenu, { USER_MENU_SLOT_ID } from "../MemberCalendar/UserMenu";
 import "../MemberCalendar/MemberCalendar.css";
 import "./MemberProfile.css";
 
@@ -60,6 +64,9 @@ export default function MemberGate({
   const [signInError, setSignInError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [discordStatus] = useState(takeDiscordStatus);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // client:only island, so the header slot already exists in the document.
+  const [userMenuSlot] = useState(() => document.getElementById(USER_MENU_SLOT_ID));
 
   useEffect(() => {
     getSession()
@@ -140,5 +147,29 @@ export default function MemberGate({
       />
     );
   }
-  return <>{children({ session, onAuthError })}</>;
+  return (
+    <>
+      {userMenuSlot &&
+        createPortal(
+          <UserMenu
+            name={session.user.name}
+            isOrganizer={session.user.isOrganizer}
+            calendarBoard={session.calendarBoard ?? false}
+            discord={session.discord}
+            onNotice={setNotice}
+            onSignOut={handleSignOut}
+          />,
+          userMenuSlot,
+        )}
+      {notice && (
+        <p
+          className={`mc-alert mc-alert--${notice.tone}`}
+          role={notice.tone === "error" ? "alert" : "status"}
+        >
+          {notice.text}
+        </p>
+      )}
+      {children({ session, onAuthError })}
+    </>
+  );
 }
