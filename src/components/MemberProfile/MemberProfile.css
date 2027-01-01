@@ -163,18 +163,31 @@
   list-style: none;
 }
 
+/* Title on the left, wrapping in its own column; the button always on the right. */
 .mpr-attendance__item {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-sm);
   padding-block: var(--space-xs);
   border-block-end: 1px solid var(--color-border);
 }
 
+.mpr-attendance__item > .mc-btn {
+  white-space: nowrap;
+}
+
 .mpr-attendance__when {
   color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* On phones every button sits under its title, in the same place. */
+@media (max-width: 480px) {
+  .mpr-attendance__item {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
 }
 
 /* The officers' birthday list (R5.3). */
