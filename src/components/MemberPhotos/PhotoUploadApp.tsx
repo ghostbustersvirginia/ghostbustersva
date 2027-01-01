@@ -1,6 +1,7 @@
 /**
  * Event photo upload page island (PRD 021, R1, R6.5). Same sign-in as the
- * member calendar; the page only works with an event ID in the URL.
+ * member calendar, and the same account menu in the page header; the page
+ * only works with an event ID in the URL.
  *
  * With `&attendance=1` (PRD 024, R7.5) the upload also marks the member's
  * attendance, when they can mark that event.
@@ -20,6 +21,7 @@ import {
   signOut,
 } from "../MemberCalendar/api";
 import DiscordRequiredPanel from "../MemberCalendar/DiscordRequiredPanel";
+import HeaderUserMenu from "../MemberCalendar/HeaderUserMenu";
 import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "../MemberCalendar/discord-status";
 import { formatEventWhen } from "../MemberCalendar/format";
 import { forgetGoogleAccount } from "../MemberCalendar/google-identity";
@@ -249,14 +251,19 @@ export default function PhotoUploadApp() {
     );
   }
 
+  const menu = <HeaderUserMenu session={session} onSignOut={handleSignOut} />;
+
   if (eventState.kind === "missing") {
     return (
-      <Panel title="Event not found">
-        <p className="mc-panel__text">This event doesn't exist, or it was cancelled.</p>
-        <a className="mc-btn" href={backToCalendar()}>
-          Go to the member calendar
-        </a>
-      </Panel>
+      <>
+        {menu}
+        <Panel title="Event not found">
+          <p className="mc-panel__text">This event doesn't exist, or it was cancelled.</p>
+          <a className="mc-btn" href={backToCalendar()}>
+            Go to the member calendar
+          </a>
+        </Panel>
+      </>
     );
   }
   if (eventState.kind !== "ok") return null;
@@ -313,6 +320,7 @@ export default function PhotoUploadApp() {
 
   return (
     <div className="mc-root mp-root">
+      {menu}
       <header className="mp-event">
         <p className="mp-event__eyebrow">Upload photos for</p>
         <h2 className="mp-event__title">{event.title}</h2>
