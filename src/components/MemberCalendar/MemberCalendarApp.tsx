@@ -7,10 +7,9 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DiscordLinkStatus, SessionState } from "../../lib/member-calendar/types";
 import type { Notice } from "../../lib/member-calendar/update-calendar";
-import { ApiRequestError, getSession, isDiscordRequired, signIn, signOut } from "./api";
+import { ApiRequestError, getSession, signIn, signOut } from "./api";
 import CalendarView from "./CalendarView";
-import DiscordRequiredPanel from "./DiscordRequiredPanel";
-import { DISCORD_STATUS_MESSAGES, takeDiscordStatus } from "./discord-status";
+import { DiscordStatusNotice, takeDiscordStatus } from "./discord-status";
 import { forgetGoogleAccount } from "./google-identity";
 import NotMemberPanel from "./NotMemberPanel";
 import SignInPanel from "./SignInPanel";
@@ -76,13 +75,6 @@ export default function MemberCalendarApp() {
   /** API calls that find the session expired drop back to sign-in. */
   const handleAuthError = useCallback(
     (error: unknown) => {
-      // The link was removed or taken by another member: ask for one (PRD 024, R1.4).
-      if (isDiscordRequired(error)) {
-        setSession((s) =>
-          s?.state === "member" ? { ...s, discord: { ...s.discord, username: null } } : s,
-        );
-        return true;
-      }
       if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
         setSignInError(error.message);
         toSignedOut();
@@ -134,16 +126,6 @@ export default function MemberCalendarApp() {
     );
   }
 
-  // Discord is required before the calendar (PRD 024, R1.1).
-  if (session.discord.enabled && !session.discord.username) {
-    return (
-      <DiscordRequiredPanel
-        notice={discordStatus ? DISCORD_STATUS_MESSAGES[discordStatus] : null}
-        onSignOut={handleSignOut}
-      />
-    );
-  }
-
   const userMenu = (
     <UserMenu
       name={session.user.name}
@@ -157,14 +139,7 @@ export default function MemberCalendarApp() {
 
   return (
     <div className="mc-root">
-      {discordStatus && session.discord.enabled && (
-        <p
-          className={`mc-alert mc-alert--${DISCORD_STATUS_MESSAGES[discordStatus].tone}`}
-          role="status"
-        >
-          {DISCORD_STATUS_MESSAGES[discordStatus].text}
-        </p>
-      )}
+      {discordStatus && session.discord.enabled && <DiscordStatusNotice status={discordStatus} />}
       {notice && (
         <p
           className={`mc-alert mc-alert--${notice.tone}`}
