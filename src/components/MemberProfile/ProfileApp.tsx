@@ -148,16 +148,19 @@ function ProfileCard({
 
   return (
     <article className="mc-panel mpr-card" aria-labelledby="mpr-name">
-      <h2 id="mpr-name" className="mpr-name">
-        {profile.name}
-      </h2>
-      {profile.discordUsername && (
-        <p className="mpr-discord">
-          <FaDiscord aria-hidden="true" />
-          <span className="sr-only">Discord: </span>
-          {profile.discordUsername}
-        </p>
-      )}
+      {/* The Discord name sits beside the heading, not in it, so the heading is just the name. */}
+      <div className="mpr-heading">
+        <h2 id="mpr-name" className="mpr-name">
+          {profile.name}
+        </h2>
+        {profile.discordUsername && (
+          <p className="mpr-discord">
+            <FaDiscord aria-hidden="true" />
+            <span className="sr-only">Discord: </span>
+            {profile.discordUsername}
+          </p>
+        )}
+      </div>
       <dl className="mpr-facts">
         <dt>Profile address</dt>
         <dd>

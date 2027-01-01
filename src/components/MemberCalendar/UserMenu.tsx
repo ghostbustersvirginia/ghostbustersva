@@ -18,6 +18,9 @@ import { discordLinkUrl, updateDiscordCalendar, updateMyCalendar } from "./api";
 
 const LATE_CHANGES_CSV = "/api/calendar/late-changes.csv";
 
+/** The page-header slot member pages render this menu into. */
+export const USER_MENU_SLOT_ID = "member-calendar-user-menu";
+
 interface Props {
   name: string;
   isOrganizer: boolean;
